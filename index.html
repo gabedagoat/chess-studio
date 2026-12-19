@@ -1,0 +1,1392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chess Studio</title>
+
+    <!-- Google Font: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+
+    <!-- Chessboard.js Stylesheet (cdnjs, no mismatched integrity hash) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.css">
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Responsive board sizing and touch drag protection */
+        #myBoard {
+            flex: 1 1 0%;
+            min-width: 0;
+            max-width: 480px;
+            touch-action: none; /* Prevents page scrolling while dragging pieces on mobile */
+            border-radius: 0.75rem;
+            overflow: hidden;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.45), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+            border: 4px solid #334155;
+        }
+
+        /* Chess.com-style vertical side evaluation bar */
+        #sideEvalBar {
+            width: 24px;
+            flex-shrink: 0;
+            position: relative;
+            background-color: #403d39;
+            border-radius: 0.375rem;
+            overflow: hidden;
+            border: 1px solid #334155;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.35);
+            user-select: none;
+        }
+        @media (min-width: 640px) {
+            #sideEvalBar {
+                width: 28px;
+            }
+        }
+        #sideEvalFill {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 50%;
+            background-color: #f4f4f2;
+            transition: height 0.35s ease;
+        }
+        #sideEvalFill.flipped {
+            top: 0;
+            bottom: auto;
+        }
+        #sideEvalScore {
+            position: absolute;
+            left: 0;
+            right: 0;
+            text-align: center;
+            font-size: 9px;
+            font-weight: 800;
+            line-height: 1;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.3px;
+            z-index: 2;
+            pointer-events: none;
+        }
+        @media (min-width: 640px) {
+            #sideEvalScore {
+                font-size: 10px;
+            }
+        }
+        #sideEvalScore.score-white {
+            color: #312e2b;
+        }
+        #sideEvalScore.score-black {
+            color: #f4f4f2;
+        }
+        #sideEvalScore.pos-bottom {
+            bottom: 5px;
+            top: auto;
+        }
+        #sideEvalScore.pos-top {
+            top: 5px;
+            bottom: auto;
+        }
+
+        /* Clean custom scrollbar for move history */
+        #pgn::-webkit-scrollbar {
+            width: 6px;
+        }
+        #pgn::-webkit-scrollbar-track {
+            background: #0f172a;
+            border-radius: 9999px;
+        }
+        #pgn::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 9999px;
+        }
+
+        /* Move Analysis Badges */
+        #myBoard [data-square],
+        #myBoard [class^="square-"] {
+            position: relative; /* Ensure squares can anchor absolute badges */
+        }
+        .move-grade-badge {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 10px;
+            line-height: 1;
+            color: white;
+            z-index: 20;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+            pointer-events: none; /* Passes clicks through so you can still drag the piece */
+            letter-spacing: -0.5px;
+        }
+        @media (min-width: 640px) {
+            .move-grade-badge {
+                width: 22px;
+                height: 22px;
+                font-size: 11px;
+            }
+        }
+
+        .badge-brilliant { background-color: #06b6d4; border: 2px solid #0891b2; } /* Cyan */
+        .badge-great { background-color: #3b82f6; border: 2px solid #2563eb; } /* Blue */
+        .badge-best { background-color: #a855f7; border: 2px solid #9333ea; } /* Purple */
+        .badge-book { background-color: #a8a29e; border: 2px solid #78716c; } /* Warm Gray */
+        .badge-excellent { background-color: #10b981; border: 2px solid #059669; } /* Emerald */
+        .badge-good { background-color: #22c55e; border: 2px solid #16a34a; } /* Green */
+        .badge-inaccuracy { background-color: #eab308; border: 2px solid #ca8a04; } /* Yellow */
+        .badge-mistake { background-color: #f97316; border: 2px solid #ea580c; } /* Orange */
+        .badge-blunder { background-color: #ef4444; border: 2px solid #dc2626; } /* Red */
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col items-center justify-center p-4 sm:p-6">
+
+    <!-- Header -->
+    <div class="text-center mb-6 sm:mb-8">
+        <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-white mb-2">Chess Studio</h1>
+        <p class="text-slate-400 text-sm">Play locally or challenge the built-in AI chess bot</p>
+    </div>
+
+    <!-- Main Game Container -->
+    <div class="w-full max-w-4xl flex flex-col md:flex-row gap-8 justify-center items-start">
+
+        <!-- Chess Board, Side Eval Bar & Controls -->
+        <div class="w-full md:flex-1 max-w-[516px] mx-auto md:mx-0">
+            <div class="flex items-stretch gap-2 w-full">
+                <!-- Chess.com-style Vertical Evaluation Bar -->
+                <div id="sideEvalBar" role="progressbar" aria-label="Position evaluation" aria-valuemin="-10" aria-valuemax="10" aria-valuenow="0" title="Evaluation: 0.0">
+                    <div id="sideEvalFill"></div>
+                    <span id="sideEvalScore" class="score-white pos-bottom">0.0</span>
+                </div>
+
+                <!-- Chessboard -->
+                <div id="myBoard" class="bg-slate-800 aspect-square"></div>
+            </div>
+
+            <!-- Controls -->
+            <div class="flex flex-wrap justify-center gap-3 mt-6">
+                <button id="resetBtn" type="button" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-medium rounded-lg shadow-md transition-colors text-sm cursor-pointer">
+                    New Game
+                </button>
+                <button id="undoBtn" type="button" class="px-4 py-2.5 bg-slate-700 hover:bg-slate-600 active:bg-slate-800 text-slate-100 font-medium rounded-lg shadow-md border border-slate-600 transition-colors text-sm cursor-pointer">
+                    Undo Move
+                </button>
+                <button id="flipBtn" type="button" class="px-4 py-2.5 bg-slate-700 hover:bg-slate-600 active:bg-slate-800 text-slate-100 font-medium rounded-lg shadow-md border border-slate-600 transition-colors text-sm cursor-pointer">
+                    Flip Board
+                </button>
+            </div>
+        </div>
+
+        <!-- Info Panel -->
+        <div class="w-full md:w-80 bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700 flex-shrink-0">
+
+            <!-- Game Mode & Bot Settings -->
+            <div class="mb-5 pb-5 border-b border-slate-700 space-y-3">
+                <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Game Settings</h2>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label for="modeSelect" class="block text-xs text-slate-400 mb-1">Opponent</label>
+                        <select id="modeSelect" class="w-full bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <option value="bot" selected>AI Bot</option>
+                            <option value="pvp">2 Players</option>
+                        </select>
+                    </div>
+                    <div id="difficultyWrapper">
+                        <label for="difficultySelect" class="block text-xs text-slate-400 mb-1">Bot Level</label>
+                        <select id="difficultySelect" class="w-full bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <option value="easy">Easy (400)</option>
+                            <option value="medium" selected>Medium (800)</option>
+                            <option value="hard">Hard (1400)</option>
+                            <option value="magnus">Magnus Carlsen (2882)</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="colorWrapper">
+                    <label for="colorSelect" class="block text-xs text-slate-400 mb-1">Play As</label>
+                    <select id="colorSelect" class="w-full bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <option value="w" selected>White</option>
+                        <option value="b">Black</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Analysis Toggle -->
+            <div class="mt-3 pt-3 border-t border-slate-700 flex items-center justify-between mb-5">
+                <label for="analysisToggle" class="text-xs font-bold text-slate-400 uppercase tracking-wider cursor-pointer">Live Move Analysis</label>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="analysisToggle" class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                </label>
+            </div>
+
+            <!-- Status Badge & Evaluation Bar -->
+            <div class="mb-6 pb-6 border-b border-slate-700">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Game Status</h2>
+                    <span id="thinkingBadge" class="hidden text-xs font-medium text-blue-400 animate-pulse">Bot thinking...</span>
+                </div>
+                <div id="status" role="status" aria-live="polite" class="text-xl font-semibold text-emerald-400 mb-2">
+                    White to move
+                </div>
+                <!-- Move Feedback Badge -->
+                <div id="moveFeedbackContainer" class="hidden items-center gap-2 mb-3">
+                    <span id="moveFeedbackBadge" class="px-2 py-0.5 rounded text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700 shadow-sm transition-all duration-300">None</span>
+                </div>
+                <!-- Evaluation Bar (White perspective: left/light = White, right/dark = Black) -->
+                <div>
+                    <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+                        <span>Evaluation</span>
+                        <span id="evalScore" class="font-mono text-slate-300">0.0</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-600">
+                        <div id="evalBarFill" class="h-full bg-slate-100 transition-all duration-300" style="width: 50%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PGN Move History -->
+            <div class="mb-5">
+                <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Move History (PGN)</h2>
+                <div id="pgn" class="bg-slate-900 border border-slate-700 rounded-lg p-3 text-xs font-mono text-slate-300 h-28 overflow-y-auto break-words">
+                    No moves yet.
+                </div>
+            </div>
+
+            <!-- FEN Position -->
+            <div>
+                <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Current Position (FEN)</h2>
+                <div id="fen" class="bg-slate-900 border border-slate-700 rounded-lg p-3 text-xs font-mono text-slate-400 break-all">
+                    start
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Required Libraries (loaded in strict order: jQuery -> chessboard.js) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.js"></script>
+
+    <script>
+        // ===== Engine: rules, move generation, search, bots and move analysis (runs in a Web Worker, falls back to the page) =====
+        function ChessEngineFactory() {
+            'use strict';
+            var FILES = 'abcdefgh', CH = ' pnbrqk', START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+            var VAL = [0, 100, 320, 330, 500, 900, 20000], PHASE = [0, 0, 1, 1, 2, 4, 0];
+            var KN = [-33, -31, -18, -14, 14, 18, 31, 33], KG = [-17, -16, -15, -1, 1, 15, 16, 17];
+            var BD = [-17, -15, 15, 17], RD = [-16, -1, 1, 16], QD = BD.concat(RD);
+            var CAP = 1, EPC = 2, CAS = 4, DBL = 8, INF = 1000000, MATE = 99999, AD = 4; // AD = depth used to grade moves
+            var PSTS = {
+                p: [
+                    [  0,  0,  0,  0,  0,  0,  0,  0],
+                    [ 50, 50, 50, 50, 50, 50, 50, 50],
+                    [ 10, 10, 20, 30, 30, 20, 10, 10],
+                    [  5,  5, 10, 25, 25, 10,  5,  5],
+                    [  0,  0,  0, 20, 20,  0,  0,  0],
+                    [  5, -5,-10,  0,  0,-10, -5,  5],
+                    [  5, 10, 10,-20,-20, 10, 10,  5],
+                    [  0,  0,  0,  0,  0,  0,  0,  0]
+                ],
+                n: [
+                    [-50,-40,-30,-30,-30,-30,-40,-50],
+                    [-40,-20,  0,  0,  0,  0,-20,-40],
+                    [-30,  0, 10, 15, 15, 10,  0,-30],
+                    [-30,  5, 15, 20, 20, 15,  5,-30],
+                    [-30,  0, 15, 20, 20, 15,  0,-30],
+                    [-30,  5, 10, 15, 15, 10,  5,-30],
+                    [-40,-20,  0,  5,  5,  0,-20,-40],
+                    [-50,-40,-30,-30,-30,-30,-40,-50]
+                ],
+                b: [
+                    [-20,-10,-10,-10,-10,-10,-10,-20],
+                    [-10,  0,  0,  0,  0,  0,  0,-10],
+                    [-10,  0,  5, 10, 10,  5,  0,-10],
+                    [-10,  5,  5, 10, 10,  5,  5,-10],
+                    [-10,  0, 10, 10, 10, 10,  0,-10],
+                    [-10, 10, 10, 10, 10, 10, 10,-10],
+                    [-10,  5,  0,  0,  0,  0,  5,-10],
+                    [-20,-10,-10,-10,-10,-10,-10,-20]
+                ],
+                r: [
+                    [  0,  0,  0,  0,  0,  0,  0,  0],
+                    [  5, 10, 10, 10, 10, 10, 10,  5],
+                    [ -5,  0,  0,  0,  0,  0,  0, -5],
+                    [ -5,  0,  0,  0,  0,  0,  0, -5],
+                    [ -5,  0,  0,  0,  0,  0,  0, -5],
+                    [ -5,  0,  0,  0,  0,  0,  0, -5],
+                    [ -5,  0,  0,  0,  0,  0,  0, -5],
+                    [  0,  0,  0,  5,  5,  0,  0,  0]
+                ],
+                q: [
+                    [-20,-10,-10, -5, -5,-10,-10,-20],
+                    [-10,  0,  0,  0,  0,  0,  0,-10],
+                    [-10,  0,  5,  5,  5,  5,  0,-10],
+                    [ -5,  0,  5,  5,  5,  5,  0, -5],
+                    [  0,  0,  5,  5,  5,  5,  0, -5],
+                    [-10,  5,  5,  5,  5,  5,  0,-10],
+                    [-10,  0,  5,  0,  0,  0,  0,-10],
+                    [-20,-10,-10, -5, -5,-10,-10,-20]
+                ],
+                k: [
+                    [-30,-40,-40,-50,-50,-40,-40,-30],
+                    [-30,-40,-40,-50,-50,-40,-40,-30],
+                    [-30,-40,-40,-50,-50,-40,-40,-30],
+                    [-30,-40,-40,-50,-50,-40,-40,-30],
+                    [-20,-30,-30,-40,-40,-30,-30,-20],
+                    [-10,-20,-20,-20,-20,-20,-20,-10],
+                    [ 20, 20,  0,  0,  0,  0, 20, 20],
+                    [ 20, 30, 10,  0,  0, 10, 30, 20]
+                ]
+            };
+            var KEGT = [[-50,-40,-30,-20,-20,-30,-40,-50],[-30,-20,-10,0,0,-10,-20,-30],[-30,-10,20,30,30,20,-10,-30],[-30,-10,30,40,40,30,-10,-30],[-30,-10,30,40,40,30,-10,-30],[-30,-10,20,30,30,20,-10,-30],[-30,-30,0,0,0,0,-30,-30],[-50,-30,-30,-30,-30,-30,-30,-50]];
+            var BOOK_LINES = ["e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6","e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f6e4 d2d4 e4d6 b5c6 d7c6 d4e5 d6f5","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d4 e5d4 c3d4 c5b4","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 d2d3 g8f6 e1g1 d7d6 c2c3 e8g8","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1 g8f6 d2d3 d7d6","e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 c6a5 c4b5 c7c6","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4 c5b4 c2c3 b4a5 d2d4 e5d4","e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 g8f6 d4c6 b7c6 e4e5 d8e7","e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3 f6e4 d2d4 d6d5 f1d3 f8d6","e2e4 e7e5 f2f4 e5f4 g1f3 g7g5 h2h4 g5g4 f3e5 g8f6","e2e4 e7e5 f2f4 f8c5 g1f3 d7d6 c2c3 g8f6 d2d4 e5d4","e2e4 e7e5 b1c3 g8f6 f2f4 d7d5 f4e5 f6e4 g1f3 f8c5","e2e4 e7e5 g1f3 b8c6 b1c3 g8f6 f1b5 f8b4 e1g1 e8g8 d2d3 d7d6","e2e4 e7e5 g1f3 d7d6 d2d4 e5d4 f3d4 g8f6 b1c3 f8e7","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3 e7e5","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6 c1e3 f8g7","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 b8c6 c1g5 e7e6","e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5 d4b5 d7d6","e2e4 c7c5 g1f3 d7d6 f1b5 c8d7","e2e4 c7c5 c2c3 d7d5 e4d5 d8d5 d2d4 g8f6 g1f3 e7e6","e2e4 c7c5 b1c3 b8c6 g2g3 g7g6 f1g2 f8g7 d2d3 d7d6","e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 b8c6 b1c3 d8c7","e2e4 e7e6 d2d4 d7d5 b1c3 f8b4 e4e5 c7c5 a2a3 b4c3 b2c3 g8e7","e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 b8c6 g1f3 d8b6","e2e4 e7e6 d2d4 d7d5 b1d2 g8f6 e4e5 f6d7 f1d3 c7c5 c2c3 b8c6","e2e4 e7e6 d2d4 d7d5 e4d5 e6d5 g1f3 f8d6 f1d3 g8f6","e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5 e4g3 f5g6 h2h4 h7h6","e2e4 c7c6 d2d4 d7d5 e4e5 c8f5 g1f3 e7e6 f1e2 c6c5","e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 c2c4 g8f6 b1c3 b8c6","e2e4 d7d5 e4d5 d8d5 b1c3 d5a5 d2d4 g8f6 g1f3 c7c6","e2e4 d7d6 d2d4 g8f6 b1c3 g7g6 g1f3 f8g7 f1e2 e8g8","e2e4 g8f6 e4e5 f6d5 d2d4 d7d6 g1f3 c8g4 f1e2 e7e6","e2e4 g7g6 d2d4 f8g7 b1c3 d7d6 g1f3 g8f6","d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 e8g8 g1f3 h7h6","d2d4 d7d5 c2c4 d5c4 g1f3 g8f6 e2e3 e7e6 f1c4 c7c5 e1g1 a7a6","d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 d5c4 a2a4 c8f5 e2e3 e7e6","d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 e7e6 e2e3 b8d7 f1d3 d5c4","d2d4 d7d5 g1f3 g8f6 c1f4 c7c5 e2e3 b8c6 c2c3 e7e6 b1d2 f8d6","d2d4 g8f6 c1f4 d7d5 e2e3 e7e6 g1f3 f8d6 f4g3 e8g8 f1d3 c7c5","d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3 e8g8 f1e2 e7e5","d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 c4d5 f6d5 e2e4 d5c3 b2c3 f8g7","d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 e2e3 e8g8 f1d3 d7d5 g1f3 c7c5","d2d4 g8f6 c2c4 e7e6 g1f3 b7b6 g2g3 c8a6 b2b3 f8b4 c1d2 b4e7","d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 f8e7 g1f3 e8g8 e1g1 d5c4","d2d4 f7f5 g2g3 g8f6 f1g2 e7e6 g1f3 f8e7 e1g1 e8g8","d2d4 c7c5 d4d5 e7e6 c2c4 e6d5 c4d5 d7d6","c2c4 c7c5 b1c3 b8c6 g2g3 g7g6 f1g2 f8g7 g1f3 g8f6","c2c4 e7e5 b1c3 g8f6 g1f3 b8c6 g2g3 d7d5 c4d5 f6d5","g1f3 d7d5 c2c4 d5d4 e2e3 b8c6 e3d4 c6d4 f3d4 d8d4","g1f3 d7d5 g2g3 g8f6 f1g2 c7c6 e1g1 c8g4 d2d3 b8d7","g2g3","b2b3","f2f4","b1c3"];
+            // mop: endgame mating drive (how well the bot herds the enemy king)
+            // aware: chance a move is searched knowing repetition and the 50-move rule (weaker bots drift into repeats more)
+            // notice: chance the bot spots a hanging piece in an endgame (looks one ply deeper than its normal depth)
+            var LEVELS = {
+                easy:   { depth: 1, q: false, mop: 0.35, aware: 0.3,  notice: 0.75 },
+                medium: { depth: 2, q: false, mop: 0.9,  aware: 0.75, notice: 0.9 },
+                hard:   { depth: 3, q: true,  mop: 1,    aware: 0.85, notice: 1 },
+                magnus: { depth: 4, q: true,  mop: 1.2,  aware: 1,    notice: 1 }
+            };
+            var S = { mop: 1, aware: true, q: true };
+
+            function sqn(s) { return FILES[s & 7] + ((s >> 4) + 1); }
+            function uci(m) { var pr = (m >> 14) & 7; return sqn(m & 127) + sqn((m >> 7) & 127) + (pr ? CH[pr] : ''); }
+
+            // Piece-square tables flattened to the 0x88 board (white view; black uses sq ^ 0x70)
+            var PS = [], KMG = [], KEG = [], CMD = [], CM = [], s, t, names = 'pnbrqk';
+            for (t = 1; t <= 6; t++) { PS[t] = []; for (s = 0; s < 128; s++) if (!(s & 0x88)) PS[t][s] = PSTS[names[t - 1]][7 - (s >> 4)][s & 7]; }
+            for (s = 0; s < 128; s++) {
+                CM[s] = 15;
+                if (!(s & 0x88)) { KMG[s] = PS[6][s]; KEG[s] = KEGT[7 - (s >> 4)][s & 7]; CMD[s] = Math.max(3 - (s & 7), (s & 7) - 4) + Math.max(3 - (s >> 4), (s >> 4) - 4); }
+            }
+            CM[0] = 13; CM[7] = 14; CM[4] = 12; CM[112] = 7; CM[119] = 11; CM[116] = 3;
+
+            // Zobrist hashing (two 32-bit halves) for repetition detection
+            var seed = 20240611;
+            function rnd() { seed = (seed + 0x6D2B79F5) | 0; var x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return (x ^ (x >>> 14)) | 0; }
+            var ZA = new Int32Array(2048), ZB = new Int32Array(2048), ZCA = new Int32Array(16), ZCB = new Int32Array(16), ZEA = new Int32Array(128), ZEB = new Int32Array(128), i;
+            for (i = 0; i < 2048; i++) { ZA[i] = rnd(); ZB[i] = rnd(); }
+            for (i = 0; i < 16; i++) { ZCA[i] = rnd(); ZCB[i] = rnd(); }
+            for (i = 0; i < 128; i++) { ZEA[i] = rnd(); ZEB[i] = rnd(); }
+            var ZSA = rnd(), ZSB = rnd();
+
+            function Pos(fen) { this.b = new Int8Array(128); this.ks = [0, 0]; this.sM = []; this.sCap = []; this.sCas = []; this.sEp = []; this.sHalf = []; this.sH1 = []; this.sH2 = []; this.load(fen || START); }
+            Pos.prototype.load = function (fen) {
+                var f = fen.split(' '), rows = f[0].split('/'), b = this.b, r, i, c, s, t, pc;
+                b.fill(0);
+                for (r = 0; r < 8; r++) {
+                    s = (7 - r) * 16;
+                    for (i = 0; i < rows[r].length; i++) {
+                        c = rows[r][i];
+                        if (c >= '1' && c <= '8') s += +c;
+                        else { t = CH.indexOf(c.toLowerCase()); pc = t | (c === c.toLowerCase() ? 8 : 0); b[s] = pc; if (t === 6) this.ks[pc >> 3] = s; s++; }
+                    }
+                }
+                this.side = f[1] === 'b' ? 1 : 0;
+                this.castle = (f[2].indexOf('K') >= 0 ? 1 : 0) | (f[2].indexOf('Q') >= 0 ? 2 : 0) | (f[2].indexOf('k') >= 0 ? 4 : 0) | (f[2].indexOf('q') >= 0 ? 8 : 0);
+                this.ep = (f[3] && f[3] !== '-') ? (f[3].charCodeAt(1) - 49) * 16 + (f[3].charCodeAt(0) - 97) : 0;
+                this.half = +f[4] || 0; this.full = +f[5] || 1; this.n = 0;
+                var h1 = 0, h2 = 0, q, pcs;
+                for (q = 0; q < 128; q++) { if (q & 0x88) continue; pcs = b[q]; if (pcs) { h1 ^= ZA[pcs * 128 + q]; h2 ^= ZB[pcs * 128 + q]; } }
+                h1 ^= ZCA[this.castle]; h2 ^= ZCB[this.castle];
+                if (this.ep) { h1 ^= ZEA[this.ep]; h2 ^= ZEB[this.ep]; }
+                if (this.side) { h1 ^= ZSA; h2 ^= ZSB; }
+                this.h1 = h1; this.h2 = h2; this.keys = [this.key()];
+            };
+            Pos.prototype.key = function () { return (this.h1 >>> 0) * 1048576 + (this.h2 & 0xFFFFF); };
+            Pos.prototype.fen = function () {
+                var o = [], r, f, e, pc, row, ch, c = this.castle;
+                for (r = 7; r >= 0; r--) {
+                    row = ''; e = 0;
+                    for (f = 0; f < 8; f++) { pc = this.b[r * 16 + f]; if (!pc) e++; else { if (e) { row += e; e = 0; } ch = CH[pc & 7]; row += (pc >> 3) ? ch : ch.toUpperCase(); } }
+                    if (e) row += e;
+                    o.push(row);
+                }
+                return o.join('/') + ' ' + (this.side ? 'b' : 'w') + ' ' + ((c & 1 ? 'K' : '') + (c & 2 ? 'Q' : '') + (c & 4 ? 'k' : '') + (c & 8 ? 'q' : '') || '-') + ' ' + (this.ep ? sqn(this.ep) : '-') + ' ' + this.half + ' ' + this.full;
+            };
+            Pos.prototype.att = function (sq, by) {
+                var b = this.b, i, d, t, p, kn = 2 | (by << 3), kg = 6 | (by << 3), bs = 3 | (by << 3), rk = 4 | (by << 3), qn = 5 | (by << 3);
+                if (by === 0) { t = sq - 15; if (!(t & 0x88) && b[t] === 1) return true; t = sq - 17; if (!(t & 0x88) && b[t] === 1) return true; }
+                else { t = sq + 15; if (!(t & 0x88) && b[t] === 9) return true; t = sq + 17; if (!(t & 0x88) && b[t] === 9) return true; }
+                for (i = 0; i < 8; i++) { t = sq + KN[i]; if (!(t & 0x88) && b[t] === kn) return true; t = sq + KG[i]; if (!(t & 0x88) && b[t] === kg) return true; }
+                for (i = 0; i < 4; i++) {
+                    d = BD[i]; t = sq + d; while (!(t & 0x88)) { p = b[t]; if (p) { if (p === bs || p === qn) return true; break; } t += d; }
+                    d = RD[i]; t = sq + d; while (!(t & 0x88)) { p = b[t]; if (p) { if (p === rk || p === qn) return true; break; } t += d; }
+                }
+                return false;
+            };
+            Pos.prototype.inCheck = function () { return this.att(this.ks[this.side], this.side ^ 1); };
+            function addPromo(mv, s, to, fl, all) { mv.push(s | (to << 7) | (5 << 14) | (fl << 17)); if (all) { mv.push(s | (to << 7) | (4 << 14) | (fl << 17)); mv.push(s | (to << 7) | (3 << 14) | (fl << 17)); mv.push(s | (to << 7) | (2 << 14) | (fl << 17)); } }
+            // Pseudo-legal moves. caps = captures and queen promotions only. all = include under-promotions.
+            Pos.prototype.gen = function (caps, all) {
+                var b = this.b, us = this.side, mv = [], s, pc, t, d, i, to, tp, dirs, dir, cd, last;
+                for (s = 0; s < 120; s++) {
+                    if (s & 0x88) { s += 7; continue; }
+                    pc = b[s];
+                    if (!pc || (pc >> 3) !== us) continue;
+                    t = pc & 7;
+                    if (t === 1) {
+                        dir = us ? -16 : 16; last = us ? 0 : 7; to = s + dir;
+                        if (!(to & 0x88) && !b[to]) {
+                            if ((to >> 4) === last) addPromo(mv, s, to, 0, all);
+                            else if (!caps) { mv.push(s | (to << 7)); if ((s >> 4) === (us ? 6 : 1) && !b[to + dir]) mv.push(s | ((to + dir) << 7) | (DBL << 17)); }
+                        }
+                        for (cd = -1; cd <= 1; cd += 2) {
+                            to = s + dir + cd;
+                            if (to & 0x88) continue;
+                            tp = b[to];
+                            if (tp && (tp >> 3) !== us) { if ((to >> 4) === last) addPromo(mv, s, to, CAP, all); else mv.push(s | (to << 7) | (CAP << 17)); }
+                            else if (!tp && to === this.ep) mv.push(s | (to << 7) | ((CAP | EPC) << 17));
+                        }
+                    } else if (t === 2 || t === 6) {
+                        dirs = t === 2 ? KN : KG;
+                        for (i = 0; i < 8; i++) { to = s + dirs[i]; if (to & 0x88) continue; tp = b[to]; if (!tp) { if (!caps) mv.push(s | (to << 7)); } else if ((tp >> 3) !== us) mv.push(s | (to << 7) | (CAP << 17)); }
+                    } else {
+                        dirs = t === 3 ? BD : (t === 4 ? RD : QD);
+                        for (i = 0; i < dirs.length; i++) {
+                            d = dirs[i]; to = s + d;
+                            while (!(to & 0x88)) { tp = b[to]; if (!tp) { if (!caps) mv.push(s | (to << 7)); } else { if ((tp >> 3) !== us) mv.push(s | (to << 7) | (CAP << 17)); break; } to += d; }
+                        }
+                    }
+                }
+                if (!caps) {
+                    var o = us ? 112 : 0, e = us ? 4 : 1, en = us ^ 1;
+                    if ((this.castle & (e)) && !b[o + 5] && !b[o + 6] && !this.att(o + 4, en) && !this.att(o + 5, en) && !this.att(o + 6, en)) mv.push((o + 4) | ((o + 6) << 7) | (CAS << 17));
+                    if ((this.castle & (e << 1)) && !b[o + 3] && !b[o + 2] && !b[o + 1] && !this.att(o + 4, en) && !this.att(o + 3, en) && !this.att(o + 2, en)) mv.push((o + 4) | ((o + 2) << 7) | (CAS << 17));
+                }
+                return mv;
+            };
+            Pos.prototype.make = function (m) {
+                var b = this.b, f = m & 127, t = (m >> 7) & 127, pr = (m >> 14) & 7, fl = m >> 17, pc = b[f], us = this.side, cap = b[t], h1 = this.h1, h2 = this.h2, n = this.n, cs, rf, rt, rook, np, es, ep = this.ep;
+                this.sM[n] = m; this.sCas[n] = this.castle; this.sEp[n] = ep; this.sHalf[n] = this.half; this.sH1[n] = h1; this.sH2[n] = h2;
+                if (ep) { h1 ^= ZEA[ep]; h2 ^= ZEB[ep]; }
+                h1 ^= ZCA[this.castle]; h2 ^= ZCB[this.castle];
+                this.half = ((pc & 7) === 1 || cap || (fl & EPC)) ? 0 : this.half + 1;
+                if (fl & EPC) { cs = t + (us ? 16 : -16); cap = b[cs]; b[cs] = 0; h1 ^= ZA[cap * 128 + cs]; h2 ^= ZB[cap * 128 + cs]; }
+                else if (cap) { h1 ^= ZA[cap * 128 + t]; h2 ^= ZB[cap * 128 + t]; }
+                this.sCap[n] = cap;
+                h1 ^= ZA[pc * 128 + f]; h2 ^= ZB[pc * 128 + f]; b[f] = 0;
+                np = pr ? (pr | (us << 3)) : pc;
+                b[t] = np; h1 ^= ZA[np * 128 + t]; h2 ^= ZB[np * 128 + t];
+                if (fl & CAS) {
+                    if (t > f) { rf = t + 1; rt = t - 1; } else { rf = t - 2; rt = t + 1; }
+                    rook = b[rf]; b[rf] = 0; b[rt] = rook;
+                    h1 ^= ZA[rook * 128 + rf] ^ ZA[rook * 128 + rt]; h2 ^= ZB[rook * 128 + rf] ^ ZB[rook * 128 + rt];
+                }
+                if ((pc & 7) === 6) this.ks[us] = t;
+                this.castle &= CM[f] & CM[t];
+                this.ep = 0;
+                if (fl & DBL) {
+                    es = (f + t) >> 1; var ep2 = 1 | ((us ^ 1) << 3);
+                    if (((t & 7) > 0 && b[t - 1] === ep2) || ((t & 7) < 7 && b[t + 1] === ep2)) { this.ep = es; h1 ^= ZEA[es]; h2 ^= ZEB[es]; }
+                }
+                h1 ^= ZCA[this.castle] ^ ZSA; h2 ^= ZCB[this.castle] ^ ZSB;
+                this.h1 = h1; this.h2 = h2; this.side = us ^ 1; if (us) this.full++;
+                this.n = n + 1; this.keys[n + 1] = this.key();
+            };
+            Pos.prototype.unmake = function () {
+                var n = --this.n, m = this.sM[n], b = this.b, f = m & 127, t = (m >> 7) & 127, pr = (m >> 14) & 7, fl = m >> 17, us = this.side ^ 1, pc = b[t], rf, rt;
+                this.side = us;
+                if (pr) pc = 1 | (us << 3);
+                b[f] = pc; b[t] = 0;
+                if (fl & EPC) b[t + (us ? 16 : -16)] = this.sCap[n]; else b[t] = this.sCap[n];
+                if (fl & CAS) { if (t > f) { rf = t + 1; rt = t - 1; } else { rf = t - 2; rt = t + 1; } b[rf] = b[rt]; b[rt] = 0; }
+                if ((pc & 7) === 6) this.ks[us] = f;
+                this.castle = this.sCas[n]; this.ep = this.sEp[n]; this.half = this.sHalf[n]; this.h1 = this.sH1[n]; this.h2 = this.sH2[n];
+                if (us) this.full--;
+            };
+            Pos.prototype.legal = function () {
+                var mv = this.gen(false, true), out = [], us = this.side, i;
+                for (i = 0; i < mv.length; i++) { this.make(mv[i]); if (!this.att(this.ks[us], us ^ 1)) out.push(mv[i]); this.unmake(); }
+                return out;
+            };
+            Pos.prototype.hasLegal = function () {
+                var mv = this.gen(false, false), us = this.side, i, ok;
+                for (i = 0; i < mv.length; i++) { this.make(mv[i]); ok = !this.att(this.ks[us], us ^ 1); this.unmake(); if (ok) return true; }
+                return false;
+            };
+            Pos.prototype.repCount = function () {
+                var c = 1, k = this.keys[this.n], i;
+                for (i = this.n - 2; i >= 0 && i >= this.n - this.half; i -= 2) if (this.keys[i] === k) c++;
+                return c;
+            };
+            Pos.prototype.insufficient = function () {
+                var s, pc, t, bis = [], mins = 0;
+                for (s = 0; s < 128; s++) {
+                    if (s & 0x88) continue;
+                    pc = this.b[s]; t = pc & 7;
+                    if (!pc || t === 6) continue;
+                    if (t !== 2 && t !== 3) return false;
+                    mins++; if (t === 3) bis.push(((s >> 4) + (s & 7)) & 1);
+                }
+                if (mins <= 1) return true;
+                return bis.length === mins && bis.every(function (x) { return x === bis[0]; });
+            };
+            Pos.prototype.san = function (m, legal) {
+                var f = m & 127, t = (m >> 7) & 127, pr = (m >> 14) & 7, fl = m >> 17, ty = this.b[f] & 7, o = '', i, x, sameF = false, sameR = false, dis = false;
+                if (fl & CAS) o = t > f ? 'O-O' : 'O-O-O';
+                else {
+                    if (ty === 1) { if (fl & CAP) o += FILES[f & 7] + 'x'; }
+                    else {
+                        o += 'PNBRQK'[ty - 1];
+                        for (i = 0; i < legal.length; i++) { x = legal[i]; if (x !== m && ((x >> 7) & 127) === t && (this.b[x & 127] & 7) === ty) { dis = true; if ((x & 7) === (f & 7)) sameF = true; if (((x & 127) >> 4) === (f >> 4)) sameR = true; } }
+                        if (dis) o += !sameF ? FILES[f & 7] : (!sameR ? (f >> 4) + 1 : FILES[f & 7] + ((f >> 4) + 1));
+                        if (fl & CAP) o += 'x';
+                    }
+                    o += sqn(t);
+                    if (pr) o += '=' + 'PNBRQK'[pr - 1];
+                }
+                this.make(m);
+                if (this.inCheck()) o += this.hasLegal() ? '+' : '#';
+                this.unmake();
+                return o;
+            };
+            Pos.prototype.makeUci = function (u) {
+                var lm = this.legal(), i;
+                for (i = 0; i < lm.length; i++) if (uci(lm[i]) === u) { this.make(lm[i]); return; }
+                throw new Error('Illegal move ' + u);
+            };
+
+            // chess.js-style wrapper used by the page for rules, history and PGN
+            function Game(fen) { this.start = fen || START; this.reset(); }
+            Game.prototype.reset = function () { this.pos = new Pos(this.start); this.ucis = []; this.sans = []; };
+            Game.prototype.turn = function () { return this.pos.side ? 'b' : 'w'; };
+            Game.prototype.fen = function () { return this.pos.fen(); };
+            Game.prototype.history = function () { return this.sans.slice(); };
+            Game.prototype.snapshot = function () { return { start: this.start, uci: this.ucis.slice() }; };
+            Game.prototype.pgn = function () { var o = [], i; for (i = 0; i < this.sans.length; i++) o.push((i % 2 ? '' : (i / 2 + 1) + '. ') + this.sans[i]); return o.join(' '); };
+            Game.prototype.move = function (o) {
+                var p = this.pos, lm = p.legal(), want = o.promotion ? CH.indexOf(String(o.promotion).toLowerCase()) : 5, i, m, pr, san, color, u;
+                for (i = 0; i < lm.length; i++) {
+                    m = lm[i]; pr = (m >> 14) & 7;
+                    if (sqn(m & 127) === o.from && sqn((m >> 7) & 127) === o.to && (!pr || pr === want)) {
+                        san = p.san(m, lm); color = p.side ? 'b' : 'w'; u = uci(m);
+                        p.make(m); this.ucis.push(u); this.sans.push(san);
+                        return { from: o.from, to: o.to, san: san, color: color, uci: u };
+                    }
+                }
+                return null;
+            };
+            Game.prototype.undo = function () { if (!this.ucis.length) return null; this.pos.unmake(); this.ucis.pop(); return this.sans.pop(); };
+            Game.prototype.in_check = function () { return this.pos.inCheck(); };
+            Game.prototype.in_checkmate = function () { return this.pos.inCheck() && !this.pos.hasLegal(); };
+            Game.prototype.in_stalemate = function () { return !this.pos.inCheck() && !this.pos.hasLegal(); };
+            Game.prototype.in_threefold_repetition = function () { return this.pos.repCount() >= 3; };
+            Game.prototype.insufficient_material = function () { return this.pos.insufficient(); };
+            Game.prototype.in_draw = function () { return this.pos.half >= 100 || this.pos.insufficient() || this.in_stalemate() || this.in_threefold_repetition(); };
+            Game.prototype.game_over = function () { return this.in_checkmate() || this.in_draw(); };
+
+            // ----- Evaluation (centipawns, White minus Black) -----
+            function phaseOf(p) { var s, v = 0; for (s = 0; s < 128; s++) { if (s & 0x88) continue; v += PHASE[p.b[s] & 7]; } return Math.min(24, v); }
+            function evaluate(p) {
+                var b = p.b, sc = 0, ph = 0, mW = 0, mB = 0, nOth = 0, nMin = 0, r, f, sq, pc, t;
+                for (r = 0; r < 8; r++) for (f = 0; f < 8; f++) {
+                    sq = r * 16 + f; pc = b[sq];
+                    if (!pc) continue;
+                    t = pc & 7;
+                    if (t === 6) continue;
+                    ph += PHASE[t];
+                    if (t === 2 || t === 3) nMin++; else nOth++;
+                    if (pc < 8) { sc += VAL[t] + PS[t][sq]; mW += VAL[t]; } else { sc -= VAL[t] + PS[t][sq ^ 0x70]; mB += VAL[t]; }
+                }
+                if (!nOth && nMin <= 1) return 0;
+                if (ph > 24) ph = 24;
+                var wk = p.ks[0], bk = p.ks[1], bkm = bk ^ 0x70, d, sh = 0, t2;
+                // King table blends from middlegame (stay safe, castle) to endgame (centralize) by remaining material
+                sc += (KMG[wk] * ph + KEG[wk] * (24 - ph)) / 24 - (KMG[bkm] * ph + KEG[bkm] * (24 - ph)) / 24;
+                for (d = 15; d <= 17; d++) { t2 = wk + d; if (!(t2 & 0x88) && b[t2] === 1) sh++; t2 = bk - d; if (!(t2 & 0x88) && b[t2] === 9) sh--; }
+                sc += sh * 10 * ph / 24;
+                // Mop-up: with a clear material edge in the endgame, drive the enemy king to the edge and bring the own king close
+                var diff = mW - mB;
+                if (S.mop && ph <= 10 && (diff >= 250 || diff <= -250)) {
+                    var win = diff > 0 ? 0 : 1, lk = p.ks[win ^ 1], wkk = p.ks[win];
+                    var bonus = (CMD[lk] * 12 + (14 - (Math.abs((lk >> 4) - (wkk >> 4)) + Math.abs((lk & 7) - (wkk & 7)))) * 10) * S.mop;
+                    sc += win ? -bonus : bonus;
+                }
+                return sc;
+            }
+            function evalStm(p) { var e = evaluate(p); return p.side ? -e : e; }
+
+            // ----- Search (negamax, alpha-beta, capture quiescence, optional repetition awareness) -----
+            function order(p, mv) {
+                var b = p.b, k = [], i, m, s, cap;
+                for (i = 0; i < mv.length; i++) {
+                    m = mv[i]; cap = ((m >> 17) & EPC) ? 1 : (b[(m >> 7) & 127] & 7);
+                    s = cap ? VAL[cap] * 10 - VAL[b[m & 127] & 7] : 0;
+                    if ((m >> 14) & 7) s += 8000;
+                    if ((m >> 17) & CAS) s += 60;
+                    k.push((s + 20000) * 2097152 + m);
+                }
+                k.sort(function (a, c) { return c - a; });
+                for (i = 0; i < k.length; i++) k[i] = k[i] % 2097152;
+                return k;
+            }
+            function qs(p, alpha, beta, qd) {
+                var stand = evalStm(p), best = stand, mv, i, m, sc, cv, us;
+                if (stand >= beta) return stand;
+                if (stand > alpha) alpha = stand;
+                if (qd <= 0) return stand;
+                mv = order(p, p.gen(true, false)); us = p.side;
+                for (i = 0; i < mv.length; i++) {
+                    m = mv[i]; cv = ((m >> 17) & EPC) ? 100 : VAL[p.b[(m >> 7) & 127] & 7];
+                    if (!((m >> 14) & 7) && qd <= 2 && stand + cv + 250 < alpha) continue;
+                    p.make(m);
+                    if (p.att(p.ks[us], us ^ 1)) { p.unmake(); continue; }
+                    sc = -qs(p, -beta, -alpha, qd - 1);
+                    p.unmake();
+                    if (sc > best) best = sc;
+                    if (sc > alpha) alpha = sc;
+                    if (alpha >= beta) break;
+                }
+                return best;
+            }
+            function nega(p, d, alpha, beta, ply) {
+                if (ply > 0 && S.aware && (p.half >= 100 || p.repCount() >= 2)) return 0;
+                if (d <= 0) return S.q ? qs(p, alpha, beta, 4) : evalStm(p);
+                var mv = order(p, p.gen(false, false)), best = -INF, legal = 0, us = p.side, i, sc;
+                for (i = 0; i < mv.length; i++) {
+                    p.make(mv[i]);
+                    if (p.att(p.ks[us], us ^ 1)) { p.unmake(); continue; }
+                    legal++;
+                    sc = -nega(p, d - 1, -beta, -alpha, ply + 1);
+                    p.unmake();
+                    if (sc > best) best = sc;
+                    if (sc > alpha) alpha = sc;
+                    if (alpha >= beta) break;
+                }
+                if (!legal) return p.inCheck() ? -(MATE + d) : 0;
+                return best;
+            }
+            // Scores every legal root move (White-perspective .s). Depth >= 3 uses root pruning, so non-best scores are bounds.
+            function root(p, depth, q) {
+                var mv = order(p, p.legal()), us = p.side, prune = depth >= 3, alpha = -INF, bs = -INF, bm, sm = [], i, m, sc;
+                if (!mv.length) return null;
+                bm = mv[0]; S.q = q;
+                for (i = 0; i < mv.length; i++) {
+                    m = mv[i]; p.make(m);
+                    if (!p.hasLegal()) sc = p.inCheck() ? MATE + depth : 0;
+                    else if (S.aware && (p.half >= 100 || p.repCount() >= 3)) sc = 0;
+                    else sc = -nega(p, depth - 1, -INF, prune ? -alpha : INF, 1);
+                    p.unmake();
+                    sm.push({ m: m, s: us ? -sc : sc, t: sc });
+                    if (sc > bs) { bs = sc; bm = m; }
+                    if (prune && sc > alpha) alpha = sc;
+                }
+                sm.sort(function (a, c) { if (a.m === bm && c.m !== bm) return -1; if (c.m === bm && a.m !== bm) return 1; return c.t - a.t; });
+                return { sm: sm, bm: bm, best: us ? -bs : bs, legal: mv.length, depth: depth };
+            }
+            // Exact-ish White-perspective score of one candidate move inside a bounded window (stops fail-low bounds hiding blunders)
+            function verify(p, m, depth, bw, maxLoss) {
+                var us = p.side, bs = us ? -bw : bw, sc;
+                p.make(m);
+                if (!p.hasLegal()) sc = p.inCheck() ? MATE + depth : 0;
+                else if (S.aware && (p.half >= 100 || p.repCount() >= 3)) sc = 0;
+                else sc = -nega(p, depth - 1, -(bs + 1), -(bs - maxLoss - 1), 1);
+                p.unmake();
+                return us ? -sc : sc;
+            }
+            function posEval(p) {
+                S.mop = 1; S.aware = true; S.q = true;
+                if (!p.hasLegal()) return p.inCheck() ? (p.side ? MATE : -MATE) : 0;
+                if (p.half >= 100 || p.repCount() >= 3 || p.insufficient()) return 0;
+                var v = nega(p, 2, -INF, INF, 0);
+                return p.side ? -v : v;
+            }
+
+            // ----- Opening book (positions keyed by placement, side, castling) -----
+            var BOOK = null;
+            function base(p) { return p.fen().split(' ').slice(0, 3).join(' '); }
+            function getBook() {
+                if (BOOK) return BOOK;
+                BOOK = {};
+                BOOK_LINES.forEach(function (line) { var p = new Pos(), us = line.split(' '), i; for (i = 0; i < us.length; i++) { p.makeUci(us[i]); BOOK[base(p)] = 1; } });
+                return BOOK;
+            }
+            function inBook(p) { return getBook()[base(p)] === 1; }
+
+            // ----- Bot move choice -----
+            function rint(n) { return Math.floor(Math.random() * n); }
+            function pickMagnus(p, res) {
+                var sm = res.sm, best = sm[0];
+                if (sm.length <= 1) return best;
+                var bw = best.s;
+                if (Math.abs(bw) >= 90000) return best; // always play forced mates
+                var isW = p.side === 0, mb = isW ? bw : -bw, ply = p.n;
+                var opening = ply <= 16 && (ply === 0 || inBook(p));
+                var endg = !opening && phaseOf(p) <= 8; // material based: counts the pieces left, not the legal moves
+                var complex = !opening && !endg && ply >= 10 && res.legal >= 22;
+                var roll = Math.random(), tiers, ti = -1;
+                if (opening) { tiers = [[1, 30]]; if (roll >= 0.82) ti = 0; }
+                else if (endg) { tiers = [[1, 35], [36, 80], [81, 145]]; if (roll >= 0.992) ti = 2; else if (roll >= 0.95) ti = 1; else if (roll >= 0.80) ti = 0; }
+                else { tiers = [[1, 35], [36, 80], [81, 145], [146, 235]]; if (roll >= 0.996 && complex && mb < 400) ti = 3; else if (roll >= 0.975) ti = 2; else if (roll >= 0.91) ti = 1; else if (roll >= 0.72) ti = 0; }
+                if (ti < 0) return best;
+                var cap = 235;
+                if (mb >= 400) cap = Math.min(120, Math.max(35, mb - 150)); else if (mb >= 200) cap = Math.max(35, mb - 80);
+                var ts = [], t, i, e, rd, el = [];
+                for (t = ti; t >= 0; t--) if (tiers[t][0] <= cap) ts.push([tiers[t][0], Math.min(tiers[t][1], cap)]);
+                if (!ts.length) return best;
+                var maxBand = ts[0][1], mid = (ts[0][0] + ts[0][1]) / 2;
+                for (i = 1; i < sm.length; i++) { e = sm[i]; rd = isW ? bw - e.s : e.s - bw; if (rd < 0) rd = 0; if (rd <= maxBand) el.push({ e: e, pr: Math.abs(rd - mid) + Math.random() * 18 }); }
+                if (!el.length) return best;
+                el.sort(function (a, c) { return a.pr - c.pr; });
+                var ver = [], prim = 0, n = Math.min(el.length, 8), sc, loss;
+                for (i = 0; i < n; i++) {
+                    sc = verify(p, el[i].e.m, res.depth, bw, maxBand); loss = isW ? bw - sc : sc - bw;
+                    if (loss >= 0 && loss <= maxBand) { ver.push({ m: el[i].e.m, s: sc, loss: loss }); if (loss >= ts[0][0] && loss <= ts[0][1] && ++prim >= 3) break; }
+                }
+                var f, mt, v;
+                for (f = 0; f < ts.length; f++) {
+                    mt = ver.filter(function (x) { return x.loss >= ts[f][0] && x.loss <= ts[f][1]; });
+                    if (mt.length) { v = mt[rint(mt.length)]; return { m: v.m, s: v.s }; }
+                }
+                return best;
+            }
+            function pickBot(p, diff, res, calm) {
+                var sm = res.sm, n = sm.length, ch = sm[0], r = Math.random(), half, mx, c, sc, loss, isW;
+                if (diff === 'easy') {
+                    if (r > 0.5 && n > 1) { if (r > 0.7 && n > 3) { half = n >> 1; ch = sm[half + rint(n - half)]; } else { mx = Math.min(n - 1, 2); ch = sm[rint(mx) + 1]; } }
+                } else if (diff === 'medium') {
+                    if (r > 0.7 && n > 1) { if (r > 0.9 && n > 3) ch = sm[rint(n)]; else { mx = Math.min(n - 1, 3); ch = sm[rint(mx) + 1]; } }
+                } else if (diff === 'hard') {
+                    if (r > 0.9 && n > 1 && Math.abs(res.best) < 90000) {
+                        c = sm[1]; isW = p.side === 0; sc = verify(p, c.m, res.depth, res.best, 200); loss = isW ? res.best - sc : sc - res.best;
+                        if (loss >= 0 && loss < 200) ch = { m: c.m, s: sc };
+                    }
+                } else if (diff === 'magnus') ch = pickMagnus(p, res);
+                // Endgame sanity: when a weak bot "notices", it will not hand over more than about three pawns of material on a whim
+                if (calm && (diff === 'easy' || diff === 'medium') && n > 1) {
+                    isW = p.side === 0; loss = isW ? res.best - ch.s : ch.s - res.best;
+                    if (loss > 300) ch = sm[0];
+                }
+                return ch;
+            }
+
+            // ----- Live move analysis (grades the move against the best move at matched depth) -----
+            function bal(p, us) { var s, pc, v = 0; for (s = 0; s < 128; s++) { if (s & 0x88) continue; pc = p.b[s]; if (!pc || (pc & 7) === 6) continue; v += (pc >> 3) === us ? VAL[pc & 7] : -VAL[pc & 7]; } return v; }
+            function isSoundSac(p, m) {
+                var us = p.side, bal0 = bal(p, us), worst = INF, i, j, o, caps, rec, best, v;
+                p.make(m);
+                caps = p.legal().filter(function (x) { return (x >> 17) & CAP; });
+                if (!caps.length) { p.unmake(); return false; }
+                for (i = 0; i < caps.length; i++) {
+                    o = caps[i]; p.make(o); best = bal(p, us);
+                    rec = p.legal().filter(function (x) { return ((x >> 7) & 127) === ((o >> 7) & 127); });
+                    for (j = 0; j < rec.length; j++) { p.make(rec[j]); v = bal(p, us); if (v > best) best = v; p.unmake(); }
+                    if (best < worst) worst = best;
+                    p.unmake();
+                }
+                p.unmake();
+                return worst <= bal0 - 180;
+            }
+            function onlyMove(p, m, bm, mb) {
+                var lm = order(p, p.legal()), cut = mb - 150, i, x, sc;
+                if (lm.length <= 1) return false;
+                for (i = 0; i < lm.length; i++) {
+                    x = lm[i];
+                    if (x === m || x === bm) continue;
+                    p.make(x);
+                    if (!p.hasLegal()) sc = p.inCheck() ? MATE : 0;
+                    else if (p.half >= 100 || p.repCount() >= 3) sc = 0;
+                    else sc = -nega(p, AD - 1, -cut, -(cut - 1), 1);
+                    p.unmake();
+                    if (sc >= cut) return false;
+                }
+                return true;
+            }
+            function analyze(p, u) {
+                S.mop = 1; S.aware = true; S.q = true;
+                var wasW = p.side === 0, lm = p.legal(), m = 0, i, res, bw, bm, mb, ea, mate = false, sc, ma, delta, book, bril = false, great = false;
+                for (i = 0; i < lm.length; i++) if (uci(lm[i]) === u) { m = lm[i]; break; }
+                res = root(p, AD, true); bw = res.best; bm = res.bm; mb = wasW ? bw : -bw;
+                p.make(m);
+                if (!p.hasLegal()) { mate = p.inCheck(); ea = mate ? (wasW ? MATE + AD : -MATE - AD) : 0; }
+                else if (p.half >= 100 || p.repCount() >= 3 || p.insufficient()) ea = 0;
+                else if (m === bm) ea = bw;
+                else { sc = nega(p, AD - 1, -INF, INF, 1); ea = p.side ? -sc : sc; }
+                book = inBook(p);
+                p.unmake();
+                ma = wasW ? ea : -ea; delta = ma - mb;
+                if (!mate && !book) {
+                    if (delta >= -35 && ma >= -60 && mb < 650 && isSoundSac(p, m)) bril = true;
+                    else if (delta >= -15 && ma >= -50 && mb < 700) great = onlyMove(p, m, bm, mb);
+                }
+                return { evalAfter: ea, delta: delta, moverEvalBefore: mb, moverEvalAfter: ma, isBrilliant: bril, isGreat: great, isCheckmate: mate, isBook: book };
+            }
+
+            function load(s) { var p = new Pos(s.start), i; for (i = 0; i < s.uci.length; i++) p.makeUci(s.uci[i]); return p; }
+            function handle(msg) {
+                var p = load(msg.pos), L, legal, mv, res, out, last, u;
+                if (msg.type === 'eval') return { eval: posEval(p) };
+                if (msg.type === 'grade') return analyze(p, msg.uci);
+                L = LEVELS[msg.diff] || LEVELS.medium; legal = p.legal();
+                if (!legal.length) return null;
+                S.mop = L.mop; S.aware = Math.random() < L.aware; S.q = L.q;
+                last = p.n ? p.sM[p.n - 1] : 0;
+                var calm = phaseOf(p) <= 8 && Math.random() < L.notice, dep = L.depth;
+                if (calm && dep === 1) dep = 2; // in an endgame an Easy bot sometimes looks one move further and sees a hanging piece
+                if (legal.length === 1) mv = legal[0]; else mv = pickBot(p, msg.diff, root(p, dep, L.q), calm).m;
+                u = uci(mv);
+                out = { from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : undefined,
+                    info: { legal: legal.length, forced: legal.length === 1, book: inBook(p), recap: !!(last >> 17 & CAP) && ((last >> 7) & 127) === ((mv >> 7) & 127) } };
+                if (msg.analyze) { out.analysis = analyze(p, u); out.evalAfter = out.analysis.evalAfter; }
+                else { p.make(mv); out.evalAfter = posEval(p); p.unmake(); }
+                return out;
+            }
+            function attach(s) {
+                s.onmessage = function (e) {
+                    try { s.postMessage({ id: e.data.id, result: handle(e.data.msg) }); }
+                    catch (err) { s.postMessage({ id: e.data.id, error: String(err) }); }
+                };
+            }
+            return { Game: Game, Pos: Pos, handle: handle, attach: attach, uci: uci };
+        }
+
+        // Runs the engine in a Web Worker so the page never freezes; falls back to the page thread if workers are blocked
+        function createBotEngine(api) {
+            var worker = null, pending = {}, nextId = 1;
+            function local(msg) { return new Promise(function (res, rej) { setTimeout(function () { try { res(api.handle(msg)); } catch (e) { rej(e); } }, 0); }); }
+            try {
+                var src = '(' + ChessEngineFactory.toString() + ')().attach(self);';
+                worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+                worker.onmessage = function (e) { var d = e.data, q = pending[d.id]; if (q) { delete pending[d.id]; if (d.error) q.rej(new Error(d.error)); else q.res(d.result); } };
+                worker.onerror = function () { var ps = pending; worker = null; pending = {}; Object.keys(ps).forEach(function (k) { local(ps[k].msg).then(ps[k].res, ps[k].rej); }); };
+            } catch (e) { worker = null; }
+            return {
+                request: function (msg) {
+                    if (!worker) return local(msg);
+                    return new Promise(function (res, rej) { var id = nextId++; pending[id] = { res: res, rej: rej, msg: msg }; worker.postMessage({ id: id, msg: msg }); });
+                },
+                usingWorker: function () { return !!worker; }
+            };
+        }
+
+        function startChessStudio() {
+            var statusEl = document.getElementById('status');
+
+            if (typeof window.jQuery !== 'function') {
+                statusEl.className = 'text-base font-semibold text-red-400 mb-3';
+                statusEl.textContent = 'Failed to load jQuery. Check your internet connection or previewer restrictions.';
+                return;
+            }
+            if (typeof window.Chessboard !== 'function') {
+                statusEl.className = 'text-base font-semibold text-red-400 mb-3';
+                statusEl.textContent = 'Failed to load chessboard.js library. Check your internet connection and refresh.';
+                return;
+            }
+
+            var $ = window.jQuery;
+            var api = ChessEngineFactory();
+            var engine = createBotEngine(api);
+            var board = null;
+            var game = new api.Game();
+            var $status = $('#status');
+            var $fen = $('#fen');
+            var $pgn = $('#pgn');
+            var $thinkingBadge = $('#thinkingBadge');
+            var $evalScore = $('#evalScore');
+            var $evalBarFill = $('#evalBarFill');
+            var $sideEvalBar = $('#sideEvalBar');
+            var $sideEvalFill = $('#sideEvalFill');
+            var $sideEvalScore = $('#sideEvalScore');
+            var $modeSelect = $('#modeSelect');
+            var $difficultySelect = $('#difficultySelect');
+            var $colorSelect = $('#colorSelect');
+            var $moveFeedbackContainer = $('#moveFeedbackContainer');
+            var $moveFeedbackBadge = $('#moveFeedbackBadge');
+            var $analysisToggle = $('#analysisToggle');
+            var currentPositionEval = 0;
+
+            var lastMoveTarget = null;
+            var lastMoveGrade = null;
+            var lastMoveColor = 'w';
+
+            var gameMode = $modeSelect.val();
+            var botDifficulty = $difficultySelect.val();
+            var playerColor = $colorSelect.val();
+            var botTimeout = null;
+            var botThinking = false;
+            var evalRunId = 0; // bumped on reset/undo/mode change so late worker replies are ignored
+
+// Maps true centipawn loss (delta <= 0 vs. best move at matched depth) to Chess.com style grades
+            function getMoveGrade(delta, isBrilliant, isGreat, isCheckmate, isBookMove, moverEvalBefore, moverEvalAfter) {
+                if (isCheckmate) {
+                    return { text: 'Checkmate', symbol: '#', colorClass: 'badge-best', classes: 'bg-purple-500/20 text-purple-400 border-purple-500/50' };
+                }
+
+                // 1. Check the Opening Book Database first (overrides eval swings from known gambits)
+                if (isBookMove) {
+                    return { text: 'Book', symbol: 'book', colorClass: 'badge-book', classes: 'bg-stone-500/20 text-stone-400 border-stone-500/50' };
+                }
+
+                // 2. Highlight sound sacrifices and unique strong moves
+                if (isBrilliant) {
+                    return { text: 'Brilliant !!', symbol: '!!', colorClass: 'badge-brilliant', classes: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/50' };
+                }
+                if (isGreat) {
+                    return { text: 'Great Find !', symbol: '!', colorClass: 'badge-great', classes: 'bg-blue-400/20 text-blue-300 border-blue-400/50' };
+                }
+
+                // 3. Soften grading when already overwhelmingly winning or losing, and catch missed forced mates
+                if (moverEvalBefore >= 90000 && moverEvalAfter >= 200 && moverEvalAfter < 90000) {
+                    return { text: 'Mistake ?', symbol: '?', colorClass: 'badge-mistake', classes: 'bg-orange-500/20 text-orange-400 border-orange-500/50' };
+                }
+                if (moverEvalBefore >= 700 && moverEvalAfter >= 500 && moverEvalAfter < 90000) {
+                    if (delta >= -15) return { text: 'Best Move', symbol: '★', colorClass: 'badge-best', classes: 'bg-purple-500/20 text-purple-400 border-purple-500/50' };
+                    if (delta >= -90) return { text: 'Excellent', symbol: '✓', colorClass: 'badge-excellent', classes: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50' };
+                    return { text: 'Good', symbol: '✓', colorClass: 'badge-good', classes: 'bg-green-500/20 text-green-400 border-green-500/50' };
+                }
+                if (moverEvalBefore <= -700 && moverEvalAfter > -90000 && delta > -400) {
+                    if (delta >= -20) return { text: 'Best Move', symbol: '★', colorClass: 'badge-best', classes: 'bg-purple-500/20 text-purple-400 border-purple-500/50' };
+                    if (delta >= -100) return { text: 'Excellent', symbol: '✓', colorClass: 'badge-excellent', classes: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50' };
+                    return { text: 'Good', symbol: '✓', colorClass: 'badge-good', classes: 'bg-green-500/20 text-green-400 border-green-500/50' };
+                }
+
+                // 4. Calibrated centipawn-loss thresholds (reliable with exact-parity evaluation)
+                if (delta >= -15) return { text: 'Best Move', symbol: '★', colorClass: 'badge-best', classes: 'bg-purple-500/20 text-purple-400 border-purple-500/50' };
+                if (delta >= -45) return { text: 'Excellent', symbol: '✓', colorClass: 'badge-excellent', classes: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50' };
+                if (delta >= -100) return { text: 'Good', symbol: '✓', colorClass: 'badge-good', classes: 'bg-green-500/20 text-green-400 border-green-500/50' };
+                if (delta >= -190) return { text: 'Inaccuracy ?!', symbol: '?!', colorClass: 'badge-inaccuracy', classes: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/50' };
+                if (delta >= -320) return { text: 'Mistake ?', symbol: '?', colorClass: 'badge-mistake', classes: 'bg-orange-500/20 text-orange-400 border-orange-500/50' };
+                return { text: 'Blunder ??', symbol: '??', colorClass: 'badge-blunder', classes: 'bg-red-500/20 text-red-400 border-red-500/50' };
+            }
+
+            
+
+// Injects the circular move badge over the destination square on the board
+            function renderBoardBadge() {
+                $('#myBoard .move-grade-badge').remove();
+                if (!$analysisToggle.is(':checked') || !lastMoveTarget || !lastMoveGrade) {
+                    return;
+                }
+
+                var $square = $('#myBoard .square-' + lastMoveTarget);
+                if ($square.length === 0) {
+                    $square = $('#myBoard [data-square="' + lastMoveTarget + '"]');
+                }
+                if ($square.length === 0) return;
+
+                var $badge = $('<div></div>').addClass('move-grade-badge ' + lastMoveGrade.colorClass);
+                if (lastMoveGrade.symbol === 'book') {
+                    $badge.html('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="12" height="12" aria-hidden="true"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>');
+                } else {
+                    $badge.text(lastMoveGrade.symbol);
+                }
+
+                $square.append($badge);
+            }
+
+            // Updates the status panel badge showing whose move was graded
+            function updateMoveFeedback() {
+                if (!$analysisToggle.is(':checked') || !lastMoveGrade) {
+                    $moveFeedbackContainer.removeClass('flex').addClass('hidden');
+                    return;
+                }
+
+                var lastMover = lastMoveColor;
+                var prefix;
+                if (gameMode === 'bot') {
+                    prefix = (lastMover === playerColor) ? 'Your Move: ' : 'Bot Move: ';
+                } else {
+                    prefix = (lastMover === 'w') ? 'White: ' : 'Black: ';
+                }
+
+                $moveFeedbackBadge
+                    .attr('class', 'px-2 py-0.5 rounded text-xs font-bold border shadow-sm transition-all duration-300 ' + lastMoveGrade.classes)
+                    .text(prefix + lastMoveGrade.text);
+                $moveFeedbackContainer.removeClass('hidden').addClass('flex');
+            }
+
+            
+
+            function gradeFrom(a) {
+                return getMoveGrade(a.delta, a.isBrilliant, a.isGreat, a.isCheckmate, a.isBook, a.moverEvalBefore, a.moverEvalAfter);
+            }
+
+            // Realistic thinking time: faster for book moves, forced moves and recaptures, slower in complex positions, stronger bots think longer
+            function humanDelay(diff, info) {
+                var r = { easy: [500, 1800], medium: [700, 2600], hard: [900, 4200], magnus: [900, 6500] }[diff] || [700, 2600];
+                var t = r[0] + Math.random() * Math.random() * (r[1] - r[0]);
+                if (info.forced) return 250 + Math.random() * 350;
+                if (info.book) return Math.min(t, 300 + Math.random() * 900);
+                t *= Math.max(0.5, Math.min(1.4, info.legal / 35));
+                if (info.recap) t *= 0.6;
+                return t;
+            }
+
+            function clearBotTimeout() {
+                evalRunId++;
+                if (botTimeout !== null) {
+                    clearTimeout(botTimeout);
+                    botTimeout = null;
+                }
+                botThinking = false;
+                $thinkingBadge.addClass('hidden');
+            }
+
+            function finishBotTurn() {
+                botThinking = false;
+                botTimeout = null;
+                $thinkingBadge.addClass('hidden');
+            }
+
+            // Asks the engine for the position score (used by the eval bars)
+            function refreshEval() {
+                var id = evalRunId;
+                engine.request({ type: 'eval', pos: game.snapshot() }).then(function(r) {
+                    if (id !== evalRunId) return;
+                    currentPositionEval = r.eval;
+                    updateEvalBar();
+                }).catch(function(err) { console.error('Eval error:', err); });
+            }
+
+            function scheduleBotMove() {
+                if (gameMode !== 'bot' || game.game_over() || game.turn() === playerColor || botThinking) {
+                    return;
+                }
+                botThinking = true;
+                $thinkingBadge.removeClass('hidden');
+
+                var id = evalRunId;
+                var t0 = Date.now();
+                var diff = botDifficulty;
+                var analyze = $analysisToggle.is(':checked');
+
+                engine.request({ type: 'bot', pos: game.snapshot(), diff: diff, analyze: analyze }).then(function(r) {
+                    if (id !== evalRunId) return;
+                    var wait = Math.max(0, humanDelay(diff, r.info) - (Date.now() - t0));
+                    botTimeout = setTimeout(function() {
+                        if (id !== evalRunId || game.game_over()) return;
+                        var mv = game.move({ from: r.from, to: r.to, promotion: r.promotion });
+                        if (mv) {
+                            currentPositionEval = r.evalAfter;
+                            lastMoveColor = mv.color;
+                            if (r.analysis) {
+                                lastMoveTarget = r.to;
+                                lastMoveGrade = gradeFrom(r.analysis);
+                            } else {
+                                lastMoveTarget = null;
+                                lastMoveGrade = null;
+                            }
+                            board.position(game.fen());
+                            updateStatus();
+                            renderBoardBadge();
+                            updateMoveFeedback();
+                        }
+                        finishBotTurn();
+                    }, wait);
+                }).catch(function(err) {
+                    console.error('Bot move error:', err);
+                    if (id === evalRunId) finishBotTurn();
+                });
+            }
+
+            function updateEvalBar() {
+                var evalText = '0.0';
+                var sideEvalText = '0.0';
+                var whitePercent = 50;
+                var isBlackAhead = false;
+                var ariaValue = 0;
+
+                if (game.in_checkmate()) {
+                    var whiteWon = game.turn() === 'b';
+                    evalText = whiteWon ? '+M' : '-M';
+                    sideEvalText = 'M';
+                    whitePercent = whiteWon ? 100 : 0;
+                    isBlackAhead = !whiteWon;
+                    ariaValue = whiteWon ? 10 : -10;
+                } else if (game.in_draw()) {
+                    evalText = '0.0';
+                    sideEvalText = '0.0';
+                    whitePercent = 50;
+                    isBlackAhead = false;
+                    ariaValue = 0;
+                } else {
+                    var scorePawns = currentPositionEval / 100;
+                    if (Math.abs(scorePawns) < 0.05) {
+                        evalText = '0.0';
+                        sideEvalText = '0.0';
+                        isBlackAhead = false;
+                    } else {
+                        evalText = (Math.abs(currentPositionEval) >= 90000) ? (scorePawns > 0 ? '+M' : '-M') : ((scorePawns > 0 ? '+' : '') + scorePawns.toFixed(1));
+                        sideEvalText = (Math.abs(currentPositionEval) >= 90000) ? 'M' : Math.abs(scorePawns).toFixed(1);
+                        isBlackAhead = scorePawns < 0;
+                    }
+                    // Clamp evaluation range between -10 and +10 pawns for display bar scaling
+                    var clamped = Math.max(-10, Math.min(10, scorePawns));
+                    whitePercent = 50 + (clamped / 10) * 50;
+                    ariaValue = Number(clamped.toFixed(1));
+                }
+
+                // Bottom horizontal evaluation bar under Game Status
+                $evalScore.text(evalText);
+                $evalBarFill.css('width', whitePercent + '%');
+
+                // Chess.com-style vertical evaluation bar beside the board (flips with board orientation)
+                var isFlipped = Boolean(board && board.orientation() === 'black');
+                var whiteOnBottom = !isFlipped;
+                var putScoreBottom = isBlackAhead ? !whiteOnBottom : whiteOnBottom;
+
+                $sideEvalBar
+                    .attr('title', 'Evaluation: ' + evalText)
+                    .attr('aria-valuenow', ariaValue);
+                $sideEvalFill
+                    .toggleClass('flipped', isFlipped)
+                    .css('height', whitePercent + '%');
+                $sideEvalScore
+                    .toggleClass('score-black', isBlackAhead)
+                    .toggleClass('score-white', !isBlackAhead)
+                    .toggleClass('pos-bottom', putScoreBottom)
+                    .toggleClass('pos-top', !putScoreBottom)
+                    .text(sideEvalText);
+            }
+
+            function updateSettingsUI() {
+                var isBotMode = gameMode === 'bot';
+                $('#difficultyWrapper').toggle(isBotMode);
+                $('#colorWrapper').toggle(isBotMode);
+            }
+
+            // --- Game Logic Handling ---
+
+            function onDragStart(source, piece) {
+                // Do not pick up pieces if the game is over or while the bot is thinking
+                if (game.game_over() || botThinking) return false;
+
+                // In bot mode, restrict dragging to the player chosen color
+                if (gameMode === 'bot') {
+                    if (game.turn() !== playerColor) return false;
+                    if (piece.charAt(0) !== playerColor) return false;
+                }
+
+                // Only pick up pieces for the side to move
+                if ((game.turn() === 'w' && piece.search(/^b/) !== -1) ||
+                    (game.turn() === 'b' && piece.search(/^w/) !== -1)) {
+                    return false;
+                }
+                return true;
+            }
+
+            function onDrop(source, target) {
+                if (botThinking || game.game_over()) return 'snapback';
+
+                var before = game.snapshot();
+                var move = game.move({ from: source, to: target, promotion: 'q' }); // pawns auto-promote to queen
+                if (move === null) return 'snapback';
+
+                lastMoveTarget = null;
+                lastMoveGrade = null;
+                renderBoardBadge();
+                updateStatus();
+
+                var id = evalRunId;
+                if ($analysisToggle.is(':checked')) {
+                    engine.request({ type: 'grade', pos: before, uci: move.uci }).then(function(a) {
+                        if (id !== evalRunId) return;
+                        currentPositionEval = a.evalAfter;
+                        lastMoveColor = move.color;
+                        lastMoveTarget = move.to;
+                        lastMoveGrade = gradeFrom(a);
+                        updateEvalBar();
+                        renderBoardBadge();
+                        updateMoveFeedback();
+                    }).catch(function(err) { console.error('Analysis error:', err); });
+                } else {
+                    refreshEval();
+                }
+                scheduleBotMove();
+                return undefined;
+            }
+
+            // Update the board position after piece snap (handles castling, en passant, promotion)
+            function onSnapEnd() {
+                if (board) {
+                    board.position(game.fen());
+                    renderBoardBadge();
+                }
+            }
+
+            function updateStatus() {
+                var moveColor = game.turn() === 'w' ? 'White' : 'Black';
+                var statusText = '';
+                var statusClass = 'text-emerald-400';
+
+                if (game.in_checkmate()) {
+                    statusText = 'Game over, ' + moveColor + ' is in checkmate.';
+                    statusClass = 'text-red-400';
+                } else if (game.in_stalemate()) {
+                    statusText = 'Game over, stalemate!';
+                    statusClass = 'text-amber-400';
+                } else if (game.in_threefold_repetition()) {
+                    statusText = 'Game over, draw by threefold repetition.';
+                    statusClass = 'text-amber-400';
+                } else if (game.insufficient_material()) {
+                    statusText = 'Game over, draw by insufficient material.';
+                    statusClass = 'text-amber-400';
+                } else if (game.in_draw()) {
+                    statusText = 'Game over, drawn position.';
+                    statusClass = 'text-amber-400';
+                } else {
+                    statusText = moveColor + ' to move';
+                    if (game.in_check()) {
+                        statusText += ' (in check!)';
+                        statusClass = 'text-yellow-400';
+                    }
+                }
+
+                $status
+                    .removeClass('text-emerald-400 text-red-400 text-amber-400 text-yellow-400')
+                    .addClass(statusClass)
+                    .text(statusText);
+
+                $fen.text(game.fen());
+                $pgn.text(game.pgn() || 'No moves yet.');
+                updateEvalBar();
+
+                // Auto-scroll PGN to bottom
+                var pgnDiv = document.getElementById('pgn');
+                if (pgnDiv) {
+                    pgnDiv.scrollTop = pgnDiv.scrollHeight;
+                }
+            }
+
+            // --- Board Configuration ---
+
+            var config = {
+                draggable: true,
+                position: 'start',
+                orientation: playerColor === 'w' ? 'white' : 'black',
+                pieceTheme: window.CHESS_PIECE_THEME || 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+                onDragStart: onDragStart,
+                onDrop: onDrop,
+                onSnapEnd: onSnapEnd
+            };
+
+            try {
+                board = window.Chessboard('myBoard', config);
+                updateSettingsUI();
+                updateStatus();
+                refreshEval();
+                scheduleBotMove();
+            } catch (error) {
+                console.error('Board initialization error:', error);
+                $status
+                    .removeClass('text-emerald-400')
+                    .addClass('text-red-400')
+                    .text('Failed to initialize the chessboard. Please refresh and try again.');
+                return;
+            }
+
+            // --- UI Controls ---
+
+            $('#resetBtn').on('click', function() {
+                clearBotTimeout();
+                game.reset();
+                lastMoveTarget = null;
+                lastMoveGrade = null;
+                renderBoardBadge();
+                updateMoveFeedback();
+                if (gameMode === 'bot') {
+                    board.orientation(playerColor === 'w' ? 'white' : 'black');
+                }
+                board.start();
+                updateStatus();
+                refreshEval();
+                scheduleBotMove();
+            });
+
+            $('#undoBtn').on('click', function() {
+                clearBotTimeout();
+                var historyLen = game.history().length;
+                if (historyLen === 0) return;
+
+                if (gameMode === 'bot') {
+                    if (game.turn() === playerColor) {
+                        if (historyLen >= 2) {
+                            game.undo();
+                            game.undo();
+                        }
+                    } else {
+                        game.undo();
+                    }
+                } else {
+                    game.undo();
+                }
+
+                lastMoveTarget = null;
+                lastMoveGrade = null;
+                renderBoardBadge();
+                updateMoveFeedback();
+                board.position(game.fen());
+                updateStatus();
+                refreshEval();
+            });
+
+            $('#modeSelect').on('change', function() {
+                clearBotTimeout();
+                gameMode = $(this).val();
+                updateSettingsUI();
+                if (gameMode === 'bot') {
+                    board.orientation(playerColor === 'w' ? 'white' : 'black');
+                    updateEvalBar();
+                    renderBoardBadge();
+                    scheduleBotMove();
+                }
+            });
+
+            $('#difficultySelect').on('change', function() {
+                botDifficulty = $(this).val();
+            });
+
+            $('#colorSelect').on('change', function() {
+                clearBotTimeout();
+                playerColor = $(this).val();
+                board.orientation(playerColor === 'w' ? 'white' : 'black');
+                updateEvalBar();
+                renderBoardBadge();
+                scheduleBotMove();
+            });
+
+            $('#analysisToggle').on('change', function() {
+                renderBoardBadge();
+                updateMoveFeedback();
+            });
+
+            $('#flipBtn').on('click', function() {
+                if (board) {
+                    board.flip();
+                    updateEvalBar();
+                    renderBoardBadge();
+                }
+            });
+
+            $(window).on('resize', function() {
+                if (board) {
+                    board.resize();
+                    renderBoardBadge();
+                }
+            });
+        }
+
+        // Start immediately if the page is already parsed (late-injected script, embeds), else wait for it
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', startChessStudio);
+        } else {
+            startChessStudio();
+        }
+</script>
+</body>
+</html>
