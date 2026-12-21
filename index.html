@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Chess Studio</title>
-    <meta name="claude:search" content="A browser chess game with computer bots from beginner to grandmaster strength, live move grading and evaluation bars. Drag pieces on a dark-themed board, hear wooden move sounds plus special sounds for brilliant moves and blunders. Similar to playing a bot on an online chess site.">
+    <meta name="claude:search" content="A browser chess game with computer bots from beginner to grandmaster strength, live move grading and evaluation bars. Drag pieces on a dark-themed board, hear wooden move sounds plus special sounds for brilliant moves and blunders. Bots open with real book lines that match their rating, and the current opening is named under the status. Similar to playing a bot on an online chess site.">
 
     <!-- Google Font: Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -144,13 +144,59 @@
 
         .badge-brilliant { background-color: #06b6d4; border: 2px solid #0891b2; } /* Cyan */
         .badge-great { background-color: #3b82f6; border: 2px solid #2563eb; } /* Blue */
-        .badge-best { background-color: #a855f7; border: 2px solid #9333ea; } /* Purple */
+        .badge-best { background-color: #81b64c; border: 2px solid #5d9132; } /* Chess.com green star */
+        .badge-tricky { background-color: #a855f7; border: 2px solid #7e22ce; } /* Purple, like Chess.com's Tricky !? */
         .badge-book { background-color: #a8a29e; border: 2px solid #78716c; } /* Warm Gray */
         .badge-excellent { background-color: #10b981; border: 2px solid #059669; } /* Emerald */
         .badge-good { background-color: #22c55e; border: 2px solid #16a34a; } /* Green */
         .badge-inaccuracy { background-color: #eab308; border: 2px solid #ca8a04; } /* Yellow */
         .badge-mistake { background-color: #f97316; border: 2px solid #ea580c; } /* Orange */
         .badge-blunder { background-color: #ef4444; border: 2px solid #dc2626; } /* Red */
+
+        /* Chess.com-style promotion picker: a column of Queen, Knight, Rook, Bishop over the promotion square */
+        #myBoard { position: relative; }
+        .promo-overlay {
+            position: absolute;
+            inset: 0;
+            z-index: 60;
+            background: rgba(15, 23, 42, 0.35);
+            touch-action: none;
+        }
+        .promo-col {
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            background: #ffffff;
+            border-radius: 6px;
+            overflow: hidden;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+        }
+        .promo-col.from-bottom { flex-direction: column-reverse; }
+        .promo-btn {
+            display: block;
+            padding: 0;
+            border: 0;
+            margin: 0;
+            background: #ffffff;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .promo-btn img { width: 100%; height: 100%; display: block; pointer-events: none; }
+        .promo-btn:hover, .promo-btn:focus-visible { background: #e2e8f0; outline: none; }
+        .promo-btn:active { background: #cbd5e1; }
+        .promo-cancel {
+            border: 0;
+            margin: 0;
+            padding: 0;
+            background: #f1f5f9;
+            color: #64748b;
+            font-size: 18px;
+            font-weight: 700;
+            line-height: 1;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .promo-cancel:hover, .promo-cancel:focus-visible { background: #e2e8f0; color: #334155; outline: none; }
     </style>
 </head>
 <body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col items-center justify-center p-4 sm:p-6">
@@ -264,6 +310,8 @@
                 <div id="status" role="status" aria-live="polite" class="text-xl font-semibold text-emerald-400 mb-2">
                     White to move
                 </div>
+                <!-- Opening name (shown once the game reaches a known opening) -->
+                <div id="openingName" class="hidden text-xs leading-snug text-slate-400 mb-2 break-words"><span class="text-slate-500">Opening:</span> <span id="openingNameText" class="text-slate-300 font-medium"></span></div>
                 <!-- Move Feedback Badge -->
                 <div id="moveFeedbackContainer" class="hidden items-center gap-2 mb-3">
                     <span id="moveFeedbackBadge" class="px-2 py-0.5 rounded text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700 shadow-sm transition-all duration-300">None</span>
@@ -374,7 +422,9 @@
                 ]
             };
             var KEGT = [[-50,-40,-30,-20,-20,-30,-40,-50],[-30,-20,-10,0,0,-10,-20,-30],[-30,-10,20,30,30,20,-10,-30],[-30,-10,30,40,40,30,-10,-30],[-30,-10,30,40,40,30,-10,-30],[-30,-10,20,30,30,20,-10,-30],[-30,-30,0,0,0,0,-30,-30],[-50,-30,-30,-30,-30,-30,-30,-50]];
-            var BOOK_LINES = ["e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6","e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f6e4 d2d4 e4d6 b5c6 d7c6 d4e5 d6f5","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d4 e5d4 c3d4 c5b4","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 d2d3 g8f6 e1g1 d7d6 c2c3 e8g8","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1 g8f6 d2d3 d7d6","e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 c6a5 c4b5 c7c6","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4 c5b4 c2c3 b4a5 d2d4 e5d4","e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 g8f6 d4c6 b7c6 e4e5 d8e7","e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3 f6e4 d2d4 d6d5 f1d3 f8d6","e2e4 e7e5 f2f4 e5f4 g1f3 g7g5 h2h4 g5g4 f3e5 g8f6","e2e4 e7e5 f2f4 f8c5 g1f3 d7d6 c2c3 g8f6 d2d4 e5d4","e2e4 e7e5 b1c3 g8f6 f2f4 d7d5 f4e5 f6e4 g1f3 f8c5","e2e4 e7e5 g1f3 b8c6 b1c3 g8f6 f1b5 f8b4 e1g1 e8g8 d2d3 d7d6","e2e4 e7e5 g1f3 d7d6 d2d4 e5d4 f3d4 g8f6 b1c3 f8e7","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3 e7e5","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6 c1e3 f8g7","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 b8c6 c1g5 e7e6","e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5 d4b5 d7d6","e2e4 c7c5 g1f3 d7d6 f1b5 c8d7","e2e4 c7c5 c2c3 d7d5 e4d5 d8d5 d2d4 g8f6 g1f3 e7e6","e2e4 c7c5 b1c3 b8c6 g2g3 g7g6 f1g2 f8g7 d2d3 d7d6","e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 b8c6 b1c3 d8c7","e2e4 e7e6 d2d4 d7d5 b1c3 f8b4 e4e5 c7c5 a2a3 b4c3 b2c3 g8e7","e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 b8c6 g1f3 d8b6","e2e4 e7e6 d2d4 d7d5 b1d2 g8f6 e4e5 f6d7 f1d3 c7c5 c2c3 b8c6","e2e4 e7e6 d2d4 d7d5 e4d5 e6d5 g1f3 f8d6 f1d3 g8f6","e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5 e4g3 f5g6 h2h4 h7h6","e2e4 c7c6 d2d4 d7d5 e4e5 c8f5 g1f3 e7e6 f1e2 c6c5","e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 c2c4 g8f6 b1c3 b8c6","e2e4 d7d5 e4d5 d8d5 b1c3 d5a5 d2d4 g8f6 g1f3 c7c6","e2e4 d7d6 d2d4 g8f6 b1c3 g7g6 g1f3 f8g7 f1e2 e8g8","e2e4 g8f6 e4e5 f6d5 d2d4 d7d6 g1f3 c8g4 f1e2 e7e6","e2e4 g7g6 d2d4 f8g7 b1c3 d7d6 g1f3 g8f6","d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 e8g8 g1f3 h7h6","d2d4 d7d5 c2c4 d5c4 g1f3 g8f6 e2e3 e7e6 f1c4 c7c5 e1g1 a7a6","d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 d5c4 a2a4 c8f5 e2e3 e7e6","d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 e7e6 e2e3 b8d7 f1d3 d5c4","d2d4 d7d5 g1f3 g8f6 c1f4 c7c5 e2e3 b8c6 c2c3 e7e6 b1d2 f8d6","d2d4 g8f6 c1f4 d7d5 e2e3 e7e6 g1f3 f8d6 f4g3 e8g8 f1d3 c7c5","d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3 e8g8 f1e2 e7e5","d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 c4d5 f6d5 e2e4 d5c3 b2c3 f8g7","d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 e2e3 e8g8 f1d3 d7d5 g1f3 c7c5","d2d4 g8f6 c2c4 e7e6 g1f3 b7b6 g2g3 c8a6 b2b3 f8b4 c1d2 b4e7","d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 f8e7 g1f3 e8g8 e1g1 d5c4","d2d4 f7f5 g2g3 g8f6 f1g2 e7e6 g1f3 f8e7 e1g1 e8g8","d2d4 c7c5 d4d5 e7e6 c2c4 e6d5 c4d5 d7d6","c2c4 c7c5 b1c3 b8c6 g2g3 g7g6 f1g2 f8g7 g1f3 g8f6","c2c4 e7e5 b1c3 g8f6 g1f3 b8c6 g2g3 d7d5 c4d5 f6d5","g1f3 d7d5 c2c4 d5d4 e2e3 b8c6 e3d4 c6d4 f3d4 d8d4","g1f3 d7d5 g2g3 g8f6 f1g2 c7c6 e1g1 c8g4 d2d3 b8d7","g2g3","b2b3","f2f4","b1c3"];
+            // Opening database: [weights per bot level (Easy, Medium, Hard, Magnus), moves]. Higher weight = that bot steers into the line more often.
+            var BOOK_LINES = [[[1,3,4,4],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6b8 d2d4 b8d7 b1d2 c8b7 b3c2 f8e8 d2f1 e7f8 f1g3 g7g6"],[[0,1,3,4],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c8b7 d2d4 f8e8 b1d2 e7f8 a2a4 h7h6 b3c2 e5d4 c3d4 c6b4 c2b1 c7c5"],[[0,2,3,2],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 d2d4 d8c7 b1d2 c5d4 c3d4 a5c6 d2b3 a6a5 c1e3 a5a4 b3d2"],[[0,0,2,5],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 h2h3 c8b7 d2d3 d7d5 e4d5 f6d5 b1d2"],[[0,0,1,4],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 a2a4 b5b4 d2d3 d7d6 a4a5 a8b8"],[[1,3,3,4],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 d2d3 b7b5 a4b3 d7d6 a2a4 c8d7 c2c3 e8g8 b1d2"],[[1,3,3,1],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6 d7c6 e1g1 f7f6 d2d4 e5d4 f3d4 c6c5 d4b3 d8d1 f1d1 c8g4 f2f3 g4e6"],[[0,1,2,1],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f6e4 d2d4 b7b5 a4b3 d7d5 d4e5 c8e6 c2c3 f8c5 b1d2 e8g8 b3c2"],[[0,1,3,6],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 c2c3 d7d5 e4d5 f6d5 f3e5 c6e5 e1e5 c7c6 d2d4 e7d6 e5e1 d8h4 g2g3 h4h3 c1e3 c8g4 d1d3 a8e8 b1d2 e8e6 a2a4 h3h5"],[[0,0,1,3],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 c2c3 d7d5 e4d5 f6d5 f3e5 c6e5 e1e5 c7c6 d2d3 e7d6 e5e1 d8h4 g2g3 h4h3 e1e4 g7g5 d1f1 h3h5 b1d2 c8f5"],[[0,1,3,7],"e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f6e4 d2d4 e4d6 b5c6 d7c6 d4e5 d6f5 d1d8 e8d8 b1c3 d8e8 h2h3 h7h5 c1f4 f8e7 a1d1 c8e6"],[[0,1,2,4],"e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f6e4 f1e1 e4d6 f3e5 f8e7 b5f1 c6e5 e1e5 e8g8 d2d4 e7f6 e5e1 f8e8 c2c3 e8e1 d1e1 d6e8"],[[1,2,3,5],"e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 d2d3 f8c5 c2c3 e8g8 e1g1 d7d6 h2h3 a7a6 b5a4 c5a7 f1e1"],[[1,2,3,6],"e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3 f6e4 d2d4 d6d5 f1d3 b8c6 e1g1 f8e7 c2c4 c6b4 d3e2 e8g8 b1c3 c8f5 a2a3 e4c3 b2c3 b4c6"],[[1,2,3,5],"e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3 f6e4 b1c3 e4c3 d2c3 f8e7 c1e3 e8g8 d1d2 b8d7 e1c1"],[[1,2,2,2],"e2e4 e7e5 g1f3 g8f6 d2d4 f6e4 f1d3 d7d5 f3e5 b8d7 e5d7 c8d7 e1g1 f8d6"],[[0,1,3,6],"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3 e7e5 d4b3 c8e6 f2f3 f8e7 d1d2 e8g8 e1c1 b8d7 g2g4 b7b5 g4g5 b5b4"],[[0,0,1,3],"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3 f6g4 e3g5 h7h6 g5h4 g7g5 h4g3 f8g7 f1e2 h6h5"],[[0,1,2,4],"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1g5 e7e6 f2f4 f8e7 d1f3 d8c7 e1c1 b8d7 g2g4 b7b5"],[[0,0,1,3],"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1g5 e7e6 f2f4 d8b6 d1d2 b6b2 a1b1 b2a3 f4f5 b8c6 f5e6 f7e6 d4c6 b7c6 e4e5 d6e5 g5f6 g7f6 c3e4 f8e7"],[[0,1,2,3],"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 f1e2 e7e5 d4b3 f8e7 e1g1 e8g8 c1e3 c8e6 d1d2 b8d7 a2a4"],[[0,1,2,2],"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 f1c4 e7e6 c4b3 b7b5 e1g1 f8e7 d1f3 d8c7 f3g3 e8g8"],[[0,1,3,6],"e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5 d4b5 d7d6 c1g5 a7a6 b5a3 b7b5 c3d5 f8e7 g5f6 e7f6 c2c3 e8g8 a3c2 f6g5 a2a4 b5a4 a1a4 a6a5 f1c4 a8b8 b2b3 g8h8"],[[0,1,2,4],"e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5 d4b5 d7d6 c1g5 a7a6 b5a3 b7b5 g5f6 g7f6 c3d5 f6f5 f1d3 c8e6 e1g1 e6d5 e4d5 c6e7 c2c3 f8g7"],[[1,3,3,4],"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5 e4g3 f5g6 h2h4 h7h6 g1f3 b8d7 h4h5 g6h7 f1d3 h7d3 d1d3 e7e6 c1d2 g8f6 e1c1 f8e7"],[[1,3,3,4],"e2e4 c7c6 d2d4 d7d5 e4e5 c8f5 g1f3 e7e6 f1e2 c6c5 c1e3 c5d4 f3d4 g8e7"],[[0,1,2,2],"e2e4 c7c6 d2d4 d7d5 e4e5 c8f5 b1c3 e7e6 g2g4 f5g6 g1e2 c6c5 h2h4 h7h5 e2f4 g6h7"],[[2,3,2,1],"e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 f1d3 b8c6 c2c3 g8f6 c1f4 c8g4 d1b3 d8d7 b1d2 e7e6 g1f3 f8d6"],[[1,2,2,2],"e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 c2c4 g8f6 b1c3 b8c6 g1f3 c8g4 c4d5 f6d5 d1b3 g4f3 g2f3 e7e6 b3b7 c6d4"],[[1,2,2,2],"e2e4 c7c6 b1c3 d7d5 g1f3 c8g4 h2h3 g4f3 d1f3 e7e6 d2d4 g8f6 f1d3"],[[1,2,2,3],"d2d4 d7d5 c2c4 d5c4 e2e4 e7e5 g1f3 e5d4 f1c4 b8c6 e1g1 c8e6"],[[1,2,2,3],"d2d4 d7d5 c2c4 d5c4 g1f3 g8f6 e2e3 e7e6 f1c4 c7c5 e1g1 a7a6 d4c5 d8d1 f1d1 f8c5"],[[1,2,3,3],"d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 d5c4 a2a4 c8f5 e2e3 e7e6 f1c4 f8b4 e1g1 e8g8 d1e2"],[[1,2,3,5],"d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 e8g8 g1f3 h7h6 g5h4 b7b6 c4d5 f6d5 h4e7 d8e7 c3d5 e6d5 a1c1 c8e6"],[[0,1,2,4],"d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 e8g8 g1f3 h7h6 g5h4 f6e4 h4e7 d8e7 c4d5 e4c3 b2c3 e6d5 d1b3 f8d8"],[[0,1,2,5],"d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 g1f3 f8e7 c1f4 e8g8 e2e3 c7c5 d4c5 e7c5 d1c2 b8c6 a2a3 d8a5 a1d1"],[[1,2,3,3],"d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c4d5 e6d5 c1g5 c7c6 d1c2 f8e7 e2e3 b8d7 f1d3 e8g8 g1e2 f8e8 e1g1 d7f8"],[[0,1,2,6],"d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 d5c4 g1f3 f8e7 e1g1 e8g8 d1c2 a7a6 c2c4 b7b5 c4c2 c8b7 c1d2 b7e4 c2c1"],[[0,1,2,4],"d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 f8e7 g1f3 e8g8 e1g1 b8d7 d1c2 c7c6 b1d2 b7b6 e2e4 c8b7 b2b3 a8c8"],[[0,1,2,3],"d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 f8b4 c1d2 b4e7 g1f3 e8g8 e1g1 c7c6 d1c2 b7b6"],[[0,1,3,5],"d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 e2e3 e8g8 f1d3 d7d5 g1f3 c7c5 e1g1 d5c4 d3c4 b8c6 a2a3 b4a5"],[[0,1,2,3],"d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 e2e3 b7b6 f1d3 c8b7 g1f3 e8g8 e1g1 d7d5 c4d5 e6d5"],[[0,1,3,5],"d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 d1c2 e8g8 a2a3 b4c3 c2c3 b7b6 c1g5 c8b7 f2f3 h7h6 g5h4 d7d5"],[[0,0,1,3],"d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 f2f3 d7d5 a2a3 b4e7 e2e4 d5e4 f3e4 e6e5 d4d5 e7c5"],[[0,0,1,3],"d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 g1f3 c7c5 g2g3 c5d4 f3d4 e8g8 f1g2 d7d5 c4d5 f6d5"],[[0,1,2,5],"d2d4 g8f6 c2c4 e7e6 g1f3 d7d5 b1c3 f8b4 c1g5 h7h6 g5f6 d8f6 e2e3 e8g8 a1c1 d5c4 f1c4 c7c5 e1g1 c5d4"],[[0,0,2,4],"d2d4 g8f6 c2c4 e7e6 g1f3 d7d5 b1c3 f8b4 c4d5 e6d5 c1g5 b8d7 e2e3 c7c5 f1d3 d8a5 d1c2 c5c4 d3f5 e8g8 e1g1"],[[0,0,1,2],"d2d4 g8f6 c2c4 e7e6 g1f3 d7d5 b1c3 f8b4 d1a4 b8c6 e2e3 e8g8 a4c2"],[[0,1,2,5],"d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 c4d5 f6d5 e2e4 d5c3 b2c3 f8g7 g1f3 c7c5 a1b1 e8g8 f1e2 c5d4 c3d4 d8a5 c1d2 a5a2 e1g1"],[[0,1,2,3],"d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 c4d5 f6d5 e2e4 d5c3 b2c3 f8g7 f1c4 c7c5 g1e2 b8c6 c1e3 e8g8 e1g1 c5d4 c3d4 c8g4 f2f3 c6a5 c4d3 g4e6"],[[0,0,2,4],"d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 g1f3 f8g7 d1b3 d5c4 b3c4 e8g8 e2e4 c8g4 c1e3 f6d7 c4b3 d7b6"],[[0,1,2,3],"d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 c1f4 f8g7 e2e3 c7c5 d4c5 d8a5 a1c1 d5c4 f1c4 e8g8 g1f3 a5c5"],[[3,5,4,3],"d2d4 d7d5 c1f4 g8f6 e2e3 e7e6 g1f3 c7c5 c2c3 b8c6 b1d2 f8d6 f4g3 e8g8 f1d3"],[[2,4,3,2],"d2d4 g8f6 c1f4 g7g6 e2e3 f8g7 g1f3 e8g8 f1e2 d7d6 h2h3 c7c5 c2c3 b8c6"],[[1,3,3,2],"d2d4 d7d5 c1f4 c7c5 e2e3 b8c6 c2c3 d8b6 d1b3 c5c4 b3c2 c8f5 c2c1 e7e6"],[[0,2,3,4],"d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3 e8g8 f1e2 e7e5 e1g1 b8c6 d4d5 c6e7 f3e1 f6d7 e1d3 f7f5 c1d2 d7f6 f2f3 f5f4"],[[0,1,2,4],"d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3 e8g8 f1e2 e7e5 e1g1 b8c6 d4d5 c6e7 b2b4 f6h5 f1e1 f7f5 f3g5 h5f6 f2f3"],[[0,1,2,3],"d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 f2f3 e8g8 c1e3 e7e5 g1e2 c7c6 d1d2 b8d7 e1c1 a7a6 c1b1 b7b5"],[[0,1,2,3],"d2d4 g8f6 c2c4 g7g6 g1f3 f8g7 g2g3 e8g8 f1g2 d7d6 e1g1 b8d7 b1c3 e7e5 e2e4 c7c6 h2h3 d8b6"],[[0,1,2,2],"d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 f1e2 e8g8 c1g5 c7c5 d4d5 e7e6 d1d2 e6d5 e4d5 f8e8"],[[1,2,2,2],"e2e4 c7c6 g1f3 d7d5 b1c3 c8g4 h2h3 g4f3 d1f3 e7e6"],[[2,2,1,1],"e2e4 e7e5 f1c4 g8f6 d2d3 c7c6 g1f3 d7d5 c4b3"],[[1,1,1,0],"e2e4 e7e5 d2d4 e5d4 d1d4 b8c6 d4e3 g8f6"],[[0,1,1,1],"e2e4 e7e6 g1f3 d7d5 b1c3 g8f6 e4e5 f6d7 d2d4 c7c5"],[[0,1,2,3],"e2e4 c7c5 g1f3 b8c6 f1b5 g7g6 e1g1 f8g7 f1e1 e7e5"],[[1,2,2,2],"d2d4 g8f6 g1f3 e7e6 c2c4 d7d5 b1c3 f8e7"],[[1,2,2,2],"d2d4 g8f6 g1f3 g7g6 c2c4 f8g7 b1c3 e8g8 e2e4 d7d6"],[[0,1,1,2],"d2d4 g8f6 g1f3 d7d5 c2c4 e7e6 b1c3 f8b4"],[[1,2,2,3],"d2d4 d7d5 c2c4 e7e6 g1f3 g8f6 b1c3 f8e7"],[[0,1,2,2],"d2d4 g8f6 c2c4 g7g6 g2g3 f8g7 f1g2 d7d5 c4d5 f6d5"],[[0,1,2,2],"d2d4 g8f6 c2c4 g7g6 g2g3 f8g7 f1g2 e8g8 g1f3 d7d6 e1g1"],[[1,2,1,0],"d2d4 d7d5 e2e3 g8f6 g1f3 e7e6 f1d3 c7c5 c2c3 b8c6 b1d2 f8d6"],[[5,1,0,0],"e2e4 e7e5 d1h5 b8c6 f1c4 g7g6 h5f3 g8f6 g1e2 f8g7"],[[4,1,0,0],"e2e4 e7e5 f1c4 b8c6 d1h5 g7g6 h5f3 g8f6 g1e2 f8g7"],[[3,1,0,0],"e2e4 e7e5 f1c4 b8c6 d1f3 g8f6 g1e2 f8c5"],[[2,3,1,0],"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 g5f7 e8f7 d1f3 f7e6 b1c3 c6b4 f3e4 c7c6 a2a3 b4a6 d2d4 a6c7"],[[2,2,1,0],"e2e4 e7e5 g1f3 g8f6 f3e5 b8c6 e5c6 d7c6 d2d3 f8c5 f1e2 h7h5"],[[1,1,1,0],"e2e4 e7e5 g1f3 g8f6 f3e5 b8c6 e5c6 d7c6 b1c3 f8c5 f1e2 d8d4 e1g1 f6g4"],[[1,2,2,0],"e2e4 c7c5 d2d4 c5d4 c2c3 d4c3 b1c3 b8c6 g1f3 d7d6 f1c4 e7e6 e1g1 g8f6 d1e2 f8e7 f1d1 e6e5"],[[0,1,1,1],"e2e4 c7c5 d2d4 c5d4 c2c3 g8f6 e4e5 f6d5 c3d4 d7d6 g1f3 b8c6"],[[0,1,2,1],"e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g7g6 c2c4 f8g7 c1e3 g8f6 b1c3 e8g8 f1e2 d7d6 e1g1 c8d7"],[[0,1,2,1],"e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g7g6 b1c3 f8g7 c1e3 g8f6 f1c4 e8g8 c4b3 d7d6 f2f3 c8d7 d1d2"],[[0,1,2,1],"d2d4 g8f6 c2c4 c7c5 d4d5 b7b5 c4b5 a7a6 b5a6 g7g6 b1c3 c8a6 e2e4 a6f1 e1f1 d7d6 g1f3 f8g7 g2g3 e8g8 f1g2 b8d7"],[[1,2,2,1],"d2d4 g8f6 c1g5 f6e4 g5f4 c7c5 f2f3 d8a5 c2c3 e4f6 d4d5 a5b6"],[[1,1,1,1],"d2d4 g8f6 c1g5 e7e6 e2e4 h7h6 g5f6 d8f6 b1c3 d7d6 d1d2 g7g5"],[[1,2,2,1],"d2d4 d7d5 b1c3 g8f6 c1f4 c7c5 e2e3 c5d4 e3d4 a7a6 g1f3 b8c6"],[[1,1,1,1],"d2d4 g8f6 b1c3 d7d5 c1f4 e7e6 e2e3 f8d6 f4d6 d8d6"],[[0,1,2,3],"d2d4 g8f6 c2c4 e7e6 g1f3 f8b4 c1d2 d8e7 g2g3 b8c6 b1c3 b4c3 d2c3 f6e4 a1c1 e8g8 f1g2 d7d6"],[[0,1,1,2],"d2d4 g8f6 c2c4 e7e6 g1f3 f8b4 b1d2 e8g8 a2a3 b4e7 e2e4 d7d5 e4e5 f6d7"],[[1,2,2,0],"e2e4 e7e5 b1c3 g8f6 f2f4 d7d5 f4e5 f6e4 g1f3 f8e7 d2d4 e8g8 f1d3 f7f5"],[[1,1,1,0],"e2e4 e7e5 b1c3 g8f6 f2f4 e5f4 e4e5 f6g8 g1f3 d7d6"],[[1,1,2,1],"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6"],[[1,1,2,1],"e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f6e4 d2d4 e4d6 b5c6 d7c6 d4e5 d6f5"],[[4,6,2,1],"e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d4 e5d4 c3d4 c5b4"],[[4,6,2,1],"e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 d2d3 g8f6 e1g1 d7d6 c2c3 e8g8"],[[4,6,2,1],"e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1 g8f6 d2d3 d7d6"],[[4,6,2,1],"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 c6a5 c4b5 c7c6"],[[4,6,2,1],"e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4 c5b4 c2c3 b4a5 d2d4 e5d4"],[[2,2,2,1],"e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 g8f6 d4c6 b7c6 e4e5 d8e7"],[[1,1,2,1],"e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3 f6e4 d2d4 d6d5 f1d3 f8d6"],[[1,1,1,0],"e2e4 e7e5 f2f4 e5f4 g1f3 g7g5 h2h4 g5g4 f3e5 g8f6"],[[1,1,1,0],"e2e4 e7e5 f2f4 f8c5 g1f3 d7d6 c2c3 g8f6 d2d4 e5d4"],[[1,1,2,1],"e2e4 e7e5 b1c3 g8f6 f2f4 d7d5 f4e5 f6e4 g1f3 f8c5"],[[1,1,2,1],"e2e4 e7e5 g1f3 b8c6 b1c3 g8f6 f1b5 f8b4 e1g1 e8g8 d2d3 d7d6"],[[1,1,2,1],"e2e4 e7e5 g1f3 d7d6 d2d4 e5d4 f3d4 g8f6 b1c3 f8e7"],[[0,1,1,2],"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3 e7e5"],[[1,2,2,1],"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6 c1e3 f8g7"],[[1,2,2,1],"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 b8c6 c1g5 e7e6"],[[0,1,1,1],"e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5 d4b5 d7d6"],[[1,2,2,1],"e2e4 c7c5 g1f3 d7d6 f1b5 c8d7"],[[1,2,2,1],"e2e4 c7c5 c2c3 d7d5 e4d5 d8d5 d2d4 g8f6 g1f3 e7e6"],[[1,2,2,1],"e2e4 c7c5 b1c3 b8c6 g2g3 g7g6 f1g2 f8g7 d2d3 d7d6"],[[1,2,2,1],"e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 b8c6 b1c3 d8c7"],[[2,2,2,1],"e2e4 e7e6 d2d4 d7d5 b1c3 f8b4 e4e5 c7c5 a2a3 b4c3 b2c3 g8e7"],[[2,2,2,1],"e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 b8c6 g1f3 d8b6"],[[2,2,2,1],"e2e4 e7e6 d2d4 d7d5 b1d2 g8f6 e4e5 f6d7 f1d3 c7c5 c2c3 b8c6"],[[2,2,2,1],"e2e4 e7e6 d2d4 d7d5 e4d5 e6d5 g1f3 f8d6 f1d3 g8f6"],[[1,1,2,1],"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5 e4g3 f5g6 h2h4 h7h6"],[[1,1,2,1],"e2e4 c7c6 d2d4 d7d5 e4e5 c8f5 g1f3 e7e6 f1e2 c6c5"],[[1,1,2,1],"e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 c2c4 g8f6 b1c3 b8c6"],[[2,2,1,0],"e2e4 d7d5 e4d5 d8d5 b1c3 d5a5 d2d4 g8f6 g1f3 c7c6"],[[1,1,2,1],"e2e4 d7d6 d2d4 g8f6 b1c3 g7g6 g1f3 f8g7 f1e2 e8g8"],[[1,1,2,1],"e2e4 g8f6 e4e5 f6d5 d2d4 d7d6 g1f3 c8g4 f1e2 e7e6"],[[1,1,2,1],"e2e4 g7g6 d2d4 f8g7 b1c3 d7d6 g1f3 g8f6"],[[1,1,2,1],"d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 e8g8 g1f3 h7h6"],[[1,1,2,1],"d2d4 d7d5 c2c4 d5c4 g1f3 g8f6 e2e3 e7e6 f1c4 c7c5 e1g1 a7a6"],[[1,1,2,1],"d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 d5c4 a2a4 c8f5 e2e3 e7e6"],[[1,1,2,1],"d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 e7e6 e2e3 b8d7 f1d3 d5c4"],[[1,1,2,1],"d2d4 d7d5 g1f3 g8f6 c1f4 c7c5 e2e3 b8c6 c2c3 e7e6 b1d2 f8d6"],[[1,1,2,1],"d2d4 g8f6 c1f4 d7d5 e2e3 e7e6 g1f3 f8d6 f4g3 e8g8 f1d3 c7c5"],[[1,1,2,1],"d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3 e8g8 f1e2 e7e5"],[[1,1,2,1],"d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 c4d5 f6d5 e2e4 d5c3 b2c3 f8g7"],[[1,1,2,1],"d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 e2e3 e8g8 f1d3 d7d5 g1f3 c7c5"],[[0,1,2,2],"d2d4 g8f6 c2c4 e7e6 g1f3 b7b6 g2g3 c8a6 b2b3 f8b4 c1d2 b4e7"],[[1,1,2,1],"d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 f8e7 g1f3 e8g8 e1g1 d5c4"],[[1,1,2,1],"d2d4 f7f5 g2g3 g8f6 f1g2 e7e6 g1f3 f8e7 e1g1 e8g8"],[[1,1,2,1],"d2d4 c7c5 d4d5 e7e6 c2c4 e6d5 c4d5 d7d6"],[[0,1,2,2],"c2c4 c7c5 b1c3 b8c6 g2g3 g7g6 f1g2 f8g7 g1f3 g8f6"],[[0,1,2,2],"c2c4 e7e5 b1c3 g8f6 g1f3 b8c6 g2g3 d7d5 c4d5 f6d5"],[[0,1,2,2],"g1f3 d7d5 c2c4 d5d4 e2e3 b8c6 e3d4 c6d4 f3d4 d8d4"],[[0,1,2,2],"g1f3 d7d5 g2g3 g8f6 f1g2 c7c6 e1g1 c8g4 d2d3 b8d7"],[[1,1,1,0],"g2g3"],[[1,1,1,0],"b2b3"],[[1,1,1,0],"f2f4"],[[1,1,1,0],"b1c3"]];
+            var BOOK_NAMES = [["King's Pawn Opening","e2e4"],["Queen's Pawn Opening","d2d4"],["English Opening","c2c4"],["Zukertort Opening","g1f3"],["King's Fianchetto Opening","g2g3"],["Nimzo-Larsen Attack","b2b3"],["Bird Opening","f2f4"],["Van Geet Opening","b1c3"],["King's Pawn Game","e2e4 e7e5"],["King's Knight Opening","e2e4 e7e5 g1f3"],["King's Knight Opening: Normal Variation","e2e4 e7e5 g1f3 b8c6"],["Ruy Lopez Opening","e2e4 e7e5 g1f3 b8c6 f1b5"],["Ruy Lopez: Morphy Defense","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6"],["Ruy Lopez: Closed","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7"],["Ruy Lopez: Closed, Breyer Defense","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6b8"],["Ruy Lopez: Closed, Zaitsev System","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c8b7"],["Ruy Lopez: Closed, Chigorin Defense","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5"],["Ruy Lopez: Anti-Marshall","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 h2h3"],["Ruy Lopez: Anti-Marshall","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 a2a4"],["Ruy Lopez: Marshall Attack","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 c2c3 d7d5"],["Ruy Lopez: Marshall Attack, Main Line","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 c2c3 d7d5 e4d5 f6d5 f3e5 c6e5 e1e5 c7c6 d2d4"],["Ruy Lopez: Marshall Attack, Modern Variation","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 c2c3 d7d5 e4d5 f6d5 f3e5 c6e5 e1e5 c7c6 d2d3"],["Ruy Lopez: Modern d3 Variation","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 d2d3"],["Ruy Lopez: Exchange Variation","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6"],["Ruy Lopez: Open Variation","e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f6e4"],["Ruy Lopez: Berlin Defense","e2e4 e7e5 g1f3 b8c6 f1b5 g8f6"],["Ruy Lopez: Berlin Defense, Anti-Berlin","e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 d2d3"],["Ruy Lopez: Berlin Defense, Rio de Janeiro","e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f6e4 f1e1"],["Ruy Lopez: Berlin Defense, Berlin Wall","e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f6e4 d2d4 e4d6 b5c6 d7c6 d4e5 d6f5 d1d8 e8d8"],["Italian Game","e2e4 e7e5 g1f3 b8c6 f1c4"],["Italian Game: Giuoco Piano","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5"],["Italian Game: Giuoco Pianissimo","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 d2d3"],["Italian Game: Evans Gambit","e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4"],["Italian Game: Two Knights Defense","e2e4 e7e5 g1f3 b8c6 f1c4 g8f6"],["Italian Game: Two Knights, Knight Attack","e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5"],["Scotch Game","e2e4 e7e5 g1f3 b8c6 d2d4"],["Four Knights Game","e2e4 e7e5 g1f3 b8c6 b1c3 g8f6"],["Four Knights Game: Spanish Variation","e2e4 e7e5 g1f3 b8c6 b1c3 g8f6 f1b5"],["Petrov's Defense","e2e4 e7e5 g1f3 g8f6"],["Petrov's Defense: Classical Attack","e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3 f6e4 d2d4"],["Petrov's Defense: Nimzowitsch Attack","e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3 f6e4 b1c3"],["Petrov's Defense: Steinitz Attack","e2e4 e7e5 g1f3 g8f6 d2d4"],["Philidor Defense","e2e4 e7e5 g1f3 d7d6"],["King's Gambit","e2e4 e7e5 f2f4"],["King's Gambit Accepted","e2e4 e7e5 f2f4 e5f4"],["King's Gambit Declined","e2e4 e7e5 f2f4 f8c5"],["Vienna Game","e2e4 e7e5 b1c3"],["Sicilian Defense","e2e4 c7c5"],["Sicilian Defense: Open","e2e4 c7c5 g1f3 d7d6 d2d4"],["Sicilian Defense: Najdorf Variation","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6"],["Sicilian Defense: Najdorf, English Attack","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3 e7e5"],["Sicilian Defense: Najdorf, Adams Attack","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3 f6g4"],["Sicilian Defense: Najdorf, Main Line 6.Bg5","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1g5"],["Sicilian Defense: Najdorf, Poisoned Pawn","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1g5 e7e6 f2f4 d8b6"],["Sicilian Defense: Najdorf, Opocensky Variation","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 f1e2"],["Sicilian Defense: Najdorf, Fischer-Sozin Attack","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 f1c4"],["Sicilian Defense: Dragon Variation","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6"],["Sicilian Defense: Classical Variation","e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 b8c6"],["Sicilian Defense: Sveshnikov Variation","e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5"],["Sicilian Defense: Sveshnikov, Chelyabinsk","e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5 d4b5 d7d6 c1g5 a7a6 b5a3 b7b5"],["Sicilian Defense: Moscow Variation","e2e4 c7c5 g1f3 d7d6 f1b5"],["Sicilian Defense: Alapin Variation","e2e4 c7c5 c2c3"],["Sicilian Defense: Closed","e2e4 c7c5 b1c3"],["Sicilian Defense: Taimanov Variation","e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 b8c6"],["French Defense","e2e4 e7e6"],["French Defense: Winawer Variation","e2e4 e7e6 d2d4 d7d5 b1c3 f8b4"],["French Defense: Advance Variation","e2e4 e7e6 d2d4 d7d5 e4e5"],["French Defense: Tarrasch Variation","e2e4 e7e6 d2d4 d7d5 b1d2"],["French Defense: Exchange Variation","e2e4 e7e6 d2d4 d7d5 e4d5"],["Caro-Kann Defense","e2e4 c7c6"],["Caro-Kann Defense: Classical Variation","e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5"],["Caro-Kann Defense: Advance Variation","e2e4 c7c6 d2d4 d7d5 e4e5"],["Caro-Kann Defense: Advance, Short Variation","e2e4 c7c6 d2d4 d7d5 e4e5 c8f5 g1f3 e7e6 f1e2"],["Caro-Kann Defense: Advance, Bayonet Attack","e2e4 c7c6 d2d4 d7d5 e4e5 c8f5 b1c3 e7e6 g2g4"],["Caro-Kann Defense: Exchange Variation","e2e4 c7c6 d2d4 d7d5 e4d5 c6d5"],["Caro-Kann Defense: Panov Attack","e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 c2c4"],["Caro-Kann Defense: Two Knights Attack","e2e4 c7c6 b1c3 d7d5 g1f3"],["Scandinavian Defense","e2e4 d7d5"],["Pirc Defense","e2e4 d7d6"],["Alekhine Defense","e2e4 g8f6"],["Modern Defense","e2e4 g7g6"],["Queen's Pawn Game","d2d4 d7d5"],["Queen's Gambit","d2d4 d7d5 c2c4"],["Queen's Gambit Accepted","d2d4 d7d5 c2c4 d5c4"],["Queen's Gambit Declined","d2d4 d7d5 c2c4 e7e6"],["Queen's Gambit Declined","d2d4 g8f6 c2c4 e7e6 g1f3 d7d5"],["Queen's Gambit Declined: Orthodox Defense","d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 e8g8 g1f3"],["Queen's Gambit Declined: Tartakower Defense","d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 e8g8 g1f3 h7h6 g5h4 b7b6"],["Queen's Gambit Declined: Lasker Defense","d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3 e8g8 g1f3 h7h6 g5h4 f6e4"],["Queen's Gambit Declined: Harrwitz Attack","d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 g1f3 f8e7 c1f4"],["Queen's Gambit Declined: Exchange Variation","d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c4d5 e6d5"],["Queen's Gambit Declined: Ragozin Defense","d2d4 g8f6 c2c4 e7e6 g1f3 d7d5 b1c3 f8b4"],["Slav Defense","d2d4 d7d5 c2c4 c7c6"],["Semi-Slav Defense","d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 e7e6"],["London System","d2d4 d7d5 c1f4"],["London System","d2d4 g8f6 c1f4"],["London System","d2d4 d7d5 g1f3 g8f6 c1f4"],["Indian Defense","d2d4 g8f6"],["East Indian Defense","d2d4 g8f6 c2c4 g7g6"],["King's Indian Defense","d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6"],["King's Indian Defense: Normal Variation","d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3 e8g8 f1e2 e7e5"],["King's Indian Defense: Mar del Plata","d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3 e8g8 f1e2 e7e5 e1g1 b8c6 d4d5 c6e7 f3e1"],["King's Indian Defense: Bayonet Attack","d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3 e8g8 f1e2 e7e5 e1g1 b8c6 d4d5 c6e7 b2b4"],["King's Indian Defense: Sämisch Variation","d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 f2f3"],["King's Indian Defense: Averbakh Variation","d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 f1e2 e8g8 c1g5"],["King's Indian Defense: Fianchetto Variation","d2d4 g8f6 c2c4 g7g6 g1f3 f8g7 g2g3"],["Grünfeld Defense","d2d4 g8f6 c2c4 g7g6 b1c3 d7d5"],["Grünfeld Defense: Exchange Variation","d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 c4d5 f6d5 e2e4"],["Grünfeld Defense: Russian Variation","d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 g1f3 f8g7 d1b3"],["Grünfeld Defense: Brinckmann Attack","d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 c1f4"],["Nimzo-Indian Defense","d2d4 g8f6 c2c4 e7e6 b1c3 f8b4"],["Nimzo-Indian Defense: Rubinstein Variation","d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 e2e3"],["Nimzo-Indian Defense: Classical Variation","d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 d1c2"],["Nimzo-Indian Defense: Kmoch Variation","d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 f2f3"],["Nimzo-Indian Defense: Romanishin Variation","d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 g1f3"],["Queen's Indian Defense","d2d4 g8f6 c2c4 e7e6 g1f3 b7b6"],["Catalan Opening","d2d4 g8f6 c2c4 e7e6 g2g3"],["Catalan Opening: Open Defense","d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 d5c4"],["Catalan Opening: Closed","d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 f8e7"],["Dutch Defense","d2d4 f7f5"],["Benoni Defense","d2d4 c7c5"],["English Opening: Symmetrical Variation","c2c4 c7c5"],["English Opening: King's English","c2c4 e7e5"],["Réti Opening","g1f3 d7d5 c2c4"],["Bishop's Opening","e2e4 e7e5 f1c4"],["Center Game","e2e4 e7e5 d2d4 e5d4"],["French Defense: Two Knights Variation","e2e4 e7e6 g1f3 d7d5 b1c3"],["Sicilian Defense: Rossolimo Variation","e2e4 c7c5 g1f3 b8c6 f1b5"],["Indian Defense: Knights Variation","d2d4 g8f6 g1f3"],["Neo-Grünfeld Defense","d2d4 g8f6 c2c4 g7g6 g2g3 f8g7 f1g2 d7d5"],["Colle System","d2d4 d7d5 e2e3 g8f6 g1f3 e7e6 f1d3"],["Queen's Pawn Opening","d2d4 d7d5 e2e3"],["Caro-Kann Defense","e2e4 c7c6 g1f3"],["King's Pawn Game: Wayward Queen Attack","e2e4 e7e5 d1h5"],["Bishop's Opening: Scholar's Mate try","e2e4 e7e5 f1c4 b8c6 d1h5"],["Bishop's Opening: Scholar's Mate try","e2e4 e7e5 f1c4 b8c6 d1f3"],["Italian Game: Two Knights, Fried Liver Attack","e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 g5f7"],["Petrov's Defense: Stafford Gambit","e2e4 e7e5 g1f3 g8f6 f3e5 b8c6"],["Sicilian Defense: Smith-Morra Gambit","e2e4 c7c5 d2d4 c5d4 c2c3"],["Sicilian Defense: Smith-Morra Gambit Accepted","e2e4 c7c5 d2d4 c5d4 c2c3 d4c3"],["Sicilian Defense: Smith-Morra Gambit Declined","e2e4 c7c5 d2d4 c5d4 c2c3 g8f6"],["Sicilian Defense: Accelerated Dragon","e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g7g6"],["Sicilian Defense: Accelerated Dragon, Maroczy Bind","e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g7g6 c2c4"],["Benoni Defense","d2d4 g8f6 c2c4 c7c5"],["Benko Gambit","d2d4 g8f6 c2c4 c7c5 d4d5 b7b5"],["Benko Gambit Accepted","d2d4 g8f6 c2c4 c7c5 d4d5 b7b5 c4b5 a7a6 b5a6"],["Trompowsky Attack","d2d4 g8f6 c1g5"],["Jobava London System","d2d4 d7d5 b1c3 g8f6 c1f4"],["Queen's Pawn Opening: Chigorin Variation","d2d4 d7d5 b1c3"],["Bogo-Indian Defense","d2d4 g8f6 c2c4 e7e6 g1f3 f8b4"],["Vienna Game: Vienna Gambit","e2e4 e7e5 b1c3 g8f6 f2f4"]];
             // mop: endgame mating drive (how well the bot herds the enemy king)
             // aware: chance a move is searched knowing repetition and the 50-move rule (weaker bots drift into repeats more)
             // notice: chance the bot spots a hanging piece in an endgame (looks one ply deeper than its normal depth)
@@ -473,7 +523,7 @@
                             if (to & 0x88) continue;
                             tp = b[to];
                             if (tp && (tp >> 3) !== us) { if ((to >> 4) === last) addPromo(mv, s, to, CAP, all); else mv.push(s | (to << 7) | (CAP << 17)); }
-                            else if (!tp && to === this.ep) mv.push(s | (to << 7) | ((CAP | EPC) << 17));
+                            else if (!tp && this.ep && to === this.ep) mv.push(s | (to << 7) | ((CAP | EPC) << 17));
                         }
                     } else if (t === 2 || t === 6) {
                         dirs = t === 2 ? KN : KG;
@@ -731,15 +781,52 @@
             }
 
             // ----- Opening book (positions keyed by placement, side, castling) -----
-            var BOOK = null;
+            // Each bot knows theory only so deep (in half-moves) and only sometimes remembers it, like a real player of that rating:
+            // Easy 400 knows about 3 moves, Medium 800 about 4 moves, Hard 1400 about 7, Magnus the full lines.
+            var BOOK = null, LVI = { easy: 0, medium: 1, hard: 2, magnus: 3 };
+            var BKNOW = [6, 8, 14, 99], BFOLLOW = [0.6, 0.8, 0.93, 1], BMIN = [0, 0.2, 0.3, 0.5];
             function base(p) { return p.fen().split(' ').slice(0, 3).join(' '); }
             function getBook() {
                 if (BOOK) return BOOK;
-                BOOK = {};
-                BOOK_LINES.forEach(function (line) { var p = new Pos(), us = line.split(' '), i; for (i = 0; i < us.length; i++) { p.makeUci(us[i]); BOOK[base(p)] = 1; } });
+                BOOK = { pos: {}, mv: {}, name: {} };
+                BOOK_LINES.forEach(function (ln) {
+                    var w = ln[0], us = ln[1].split(' '), p = new Pos(), i, j, k, e, x;
+                    for (i = 0; i < us.length; i++) {
+                        k = base(p); e = BOOK.mv[k] || (BOOK.mv[k] = {});
+                        x = e[us[i]] || (e[us[i]] = { ply: i, w: [0, 0, 0, 0] });
+                        if (i < x.ply) x.ply = i;
+                        for (j = 0; j < 4; j++) x.w[j] += w[j];
+                        p.makeUci(us[i]); BOOK.pos[base(p)] = 1;
+                    }
+                });
+                BOOK_NAMES.forEach(function (nm) { var p = new Pos(); nm[1].split(' ').forEach(function (u) { p.makeUci(u); }); BOOK.name[base(p)] = nm[0]; });
                 return BOOK;
             }
-            function inBook(p) { return getBook()[base(p)] === 1; }
+            function inBook(p) { return getBook().pos[base(p)] === 1; }
+            // Picks a theory move the bot knows at its level (weighted toward its favourite lines), or 0 to think for itself
+            function bookMove(p, diff, legal) {
+                var L = LVI[diff], e, c = [], tot = 0, u, x, wt, r, i;
+                if (L === undefined) L = 1;
+                e = getBook().mv[base(p)];
+                if (!e || Math.random() >= (p.n < 2 ? 0.95 : BFOLLOW[L])) return 0; // nearly everyone has a habitual first move
+                for (u in e) {
+                    x = e[u]; if (x.ply >= BKNOW[L]) continue;
+                    wt = x.w[L] || BMIN[L];
+                    if (wt > 0) { c.push([u, wt]); tot += wt; }
+                }
+                if (!tot) return 0;
+                r = Math.random() * tot;
+                for (i = 0; i < c.length - 1; i++) { r -= c[i][1]; if (r < 0) break; }
+                u = c[i][0];
+                for (i = 0; i < legal.length; i++) if (uci(legal[i]) === u) return legal[i];
+                return 0;
+            }
+            // Name of the opening reached (deepest named position in the game so far, like Chess.com)
+            function openingName(s) {
+                var b = getBook(), p = new Pos(s.start), nm = '', i, x, n = Math.min(s.uci.length, 40);
+                for (i = 0; i < n; i++) { p.makeUci(s.uci[i]); x = b.name[base(p)]; if (x) nm = x; }
+                return nm;
+            }
 
             // ----- Bot move choice -----
             function rint(n) { return Math.floor(Math.random() * n); }
@@ -830,9 +917,97 @@
                 }
                 return true;
             }
+            // ----- Tricky move (Chess.com "!?"): a Good move or Inaccuracy that is a sacrifice or a tactical threat
+            // (fork, mate threat, threat to win material) and leaves the opponent few safe replies. Retreats, simple
+            // recaptures, and moves whose best alternative is the same kind of threat don't count.
+            // Material the side to move could win right now with captures (quiescence gain over standing pat)
+            function capGain(p) { return Math.max(0, qs(p, -INF, INF, 4) - evalStm(p)); }
+            // Lets the mover "move again" after m (a null move), to see what m threatens
+            function withNull(p, fn) {
+                var ep = p.ep, r; p.ep = 0; p.side ^= 1;
+                try { r = fn(); } finally { p.side ^= 1; p.ep = ep; }
+                return r;
+            }
+            function threatKinds(p, m) {
+                var us = p.side, them = us ^ 1, k = {}, to = (m >> 7) & 127, mover, gain0, i, s, pc, t, hits = 0, mv;
+                gain0 = capGain(p);
+                if (isSoundSac(p, m)) k.sac = true;
+                p.make(m);
+                if (p.hasLegal()) {
+                    mover = p.b[to] & 7;
+                    // Fork: the moved piece hits two targets (king, or pieces worth more than it, or undefended ones)
+                    for (s = 0; s < 128; s++) {
+                        if (s & 0x88) continue; pc = p.b[s];
+                        if (!pc || (pc >> 3) !== them) continue;
+                        t = pc & 7;
+                        if (!hitsFrom(p, to, s)) continue;
+                        if (t === 6) hits++;
+                        else if (VAL[t] > VAL[mover] || !p.att(s, them)) hits++;
+                    }
+                    if (hits >= 2) k.fork = true;
+                    if (!p.inCheck()) {
+                        withNull(p, function () {
+                            mv = p.legal();
+                            for (i = 0; i < mv.length; i++) { p.make(mv[i]); if (p.inCheck() && !p.hasLegal()) k.mate = true; p.unmake(); if (k.mate) break; }
+                            if (capGain(p) - gain0 >= 200) k.win = true;
+                        });
+                    }
+                }
+                p.unmake();
+                return k;
+            }
+            // Does the piece on square f attack square s right now?
+            function hitsFrom(p, f, s) {
+                var b = p.b, pc = b[f], t = pc & 7, side = pc >> 3, d, x, i, dirs;
+                if (t === 1) return s === f + (side ? -15 : 15) || s === f + (side ? -17 : 17);
+                if (t === 2 || t === 6) { dirs = t === 2 ? KN : KG; for (i = 0; i < 8; i++) if (f + dirs[i] === s) return true; return false; }
+                dirs = t === 3 ? BD : (t === 4 ? RD : QD);
+                for (i = 0; i < dirs.length; i++) { d = dirs[i]; x = f + d; while (!(x & 0x88)) { if (x === s) return true; if (b[x]) break; x += d; } }
+                return false;
+            }
+            function isRetreat(p, m) {
+                var f = m & 127, t = (m >> 7) & 127, pc = p.b[f];
+                if ((pc & 7) === 1 || ((m >> 17) & (CAP | CAS))) return false;
+                return p.side ? (t >> 4) > (f >> 4) : (t >> 4) < (f >> 4);
+            }
+            function isSimpleRecap(p, m) {
+                var last = p.n ? p.sM[p.n - 1] : 0;
+                return !!((m >> 17) & CAP) && !!last && !!(p.sCap[p.n - 1]) && ((last >> 7) & 127) === ((m >> 7) & 127);
+            }
+            // How hard is the position for the opponent after m? Counts replies that keep them within 1.5 pawns of their best.
+            function hardSpot(p, m, ma) {
+                var oppBest = -ma, cut = oppBest - 150, to = (m >> 7) & 127, lm, i, x, sc, good = 0, bad = 0, baitBad = false, plainTake = true, cap, chk;
+                p.make(m);
+                lm = order(p, p.legal());
+                for (i = 0; i < lm.length; i++) {
+                    x = lm[i]; cap = !!((x >> 17) & CAP);
+                    p.make(x);
+                    chk = p.inCheck();
+                    if (!p.hasLegal()) sc = chk ? MATE : 0; // the reply mates the mover
+                    else if (p.half >= 100 || p.repCount() >= 3) sc = 0;
+                    else sc = -nega(p, AD - 2, -cut, -(cut - 1), 2);
+                    p.unmake();
+                    if (sc >= cut) { good++; if (!cap || ((x >> 7) & 127) !== to) plainTake = false; }
+                    else { bad++; if (cap || chk) baitBad = true; }
+                    if (good > 3) break;
+                }
+                p.unmake();
+                // Not tricky when the only safe answer is simply taking the piece that just moved
+                return good >= 1 && bad >= 2 && !plainTake && (baitBad || good === 1) && good <= Math.max(2, Math.floor((good + bad) * 0.2));
+            }
+            function isTricky(p, m, bm, mb, ma, delta) {
+                if (delta >= -45 || delta < -190 || Math.abs(mb) >= 700 || ma < -300) return false;
+                if (((m >> 17) & CAS) || isRetreat(p, m) || isSimpleRecap(p, m)) return false;
+                var mk = threatKinds(p, m), key, any = false;
+                for (key in mk) any = true;
+                if (!any) return false;
+                var bk = threatKinds(p, bm);
+                for (key in mk) if (bk[key]) return false; // the best move is the same kind of threat
+                return hardSpot(p, m, ma);
+            }
             function analyze(p, u) {
                 S.mop = 1; S.aware = true; S.q = true;
-                var wasW = p.side === 0, lm = p.legal(), m = 0, i, res, bw, bm, mb, ea, mate = false, sc, ma, delta, book, bril = false, great = false;
+                var wasW = p.side === 0, lm = p.legal(), m = 0, i, res, bw, bm, mb, ea, mate = false, sc, ma, delta, book, bril = false, great = false, tricky = false;
                 for (i = 0; i < lm.length; i++) if (uci(lm[i]) === u) { m = lm[i]; break; }
                 res = root(p, AD, true); bw = res.best; bm = res.bm; mb = wasW ? bw : -bw;
                 p.make(m);
@@ -846,8 +1021,9 @@
                 if (!mate && !book) {
                     if (delta >= -35 && ma >= -60 && mb < 650 && isSoundSac(p, m)) bril = true;
                     else if (delta >= -15 && ma >= -50 && mb < 700) great = onlyMove(p, m, bm, mb);
+                    else tricky = isTricky(p, m, bm, mb, ma, delta);
                 }
-                return { evalAfter: ea, delta: delta, moverEvalBefore: mb, moverEvalAfter: ma, isBrilliant: bril, isGreat: great, isCheckmate: mate, isBook: book };
+                return { evalAfter: ea, delta: delta, moverEvalBefore: mb, moverEvalAfter: ma, isBrilliant: bril, isGreat: great, isTricky: tricky, isCheckmate: mate, isBook: book };
             }
 
             function load(s) { var p = new Pos(s.start), i; for (i = 0; i < s.uci.length; i++) p.makeUci(s.uci[i]); return p; }
@@ -861,10 +1037,11 @@
                 last = p.n ? p.sM[p.n - 1] : 0;
                 var calm = phaseOf(p) <= 8 && Math.random() < L.notice, dep = L.depth;
                 if (calm && dep === 1) dep = 2; // in an endgame an Easy bot sometimes looks one move further and sees a hanging piece
-                if (legal.length === 1) mv = legal[0]; else mv = pickBot(p, msg.diff, root(p, dep, L.q), calm).m;
+                var bk = legal.length > 1 ? bookMove(p, msg.diff, legal) : 0;
+                if (legal.length === 1) mv = legal[0]; else if (bk) mv = bk; else mv = pickBot(p, msg.diff, root(p, dep, L.q), calm).m;
                 u = uci(mv);
                 out = { from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : undefined,
-                    info: { legal: legal.length, forced: legal.length === 1, book: inBook(p), recap: !!(last >> 17 & CAP) && ((last >> 7) & 127) === ((mv >> 7) & 127) } };
+                    info: { legal: legal.length, forced: legal.length === 1, book: !!bk, recap: !!(last >> 17 & CAP) && ((last >> 7) & 127) === ((mv >> 7) & 127) } };
                 if (msg.analyze) { out.analysis = analyze(p, u); out.evalAfter = out.analysis.evalAfter; }
                 else { p.make(mv); out.evalAfter = posEval(p); p.unmake(); }
                 return out;
@@ -875,7 +1052,7 @@
                     catch (err) { s.postMessage({ id: e.data.id, error: String(err) }); }
                 };
             }
-            return { Game: Game, Pos: Pos, handle: handle, attach: attach, uci: uci };
+            return { Game: Game, Pos: Pos, handle: handle, attach: attach, uci: uci, openingName: openingName };
         }
 
         // Runs the engine in a Web Worker so the page never freezes; falls back to the page thread if workers are blocked
@@ -1144,9 +1321,9 @@
             var evalRunId = 0; // bumped on reset/undo/mode change so late worker replies are ignored
 
 // Maps true centipawn loss (delta <= 0 vs. best move at matched depth) to Chess.com style grades
-            function getMoveGrade(delta, isBrilliant, isGreat, isCheckmate, isBookMove, moverEvalBefore, moverEvalAfter) {
+            function getMoveGrade(delta, isBrilliant, isGreat, isTricky, isCheckmate, isBookMove, moverEvalBefore, moverEvalAfter) {
                 if (isCheckmate) {
-                    return { text: 'Checkmate', symbol: '#', colorClass: 'badge-best', classes: 'bg-purple-500/20 text-purple-400 border-purple-500/50' };
+                    return { text: 'Checkmate', symbol: '#', colorClass: 'badge-best', classes: 'bg-lime-500/20 text-lime-400 border-lime-500/50' };
                 }
 
                 // 1. Check the Opening Book Database first (overrides eval swings from known gambits)
@@ -1161,24 +1338,28 @@
                 if (isGreat) {
                     return { text: 'Great Find !', symbol: '!', colorClass: 'badge-great', classes: 'bg-blue-400/20 text-blue-300 border-blue-400/50' };
                 }
+                // Tricky: not the best move, but a sacrifice or threat that leaves the opponent few safe replies
+                if (isTricky) {
+                    return { text: 'Tricky !?', symbol: '!?', colorClass: 'badge-tricky', classes: 'bg-purple-500/20 text-purple-300 border-purple-500/50' };
+                }
 
                 // 3. Soften grading when already overwhelmingly winning or losing, and catch missed forced mates
                 if (moverEvalBefore >= 90000 && moverEvalAfter >= 200 && moverEvalAfter < 90000) {
                     return { text: 'Mistake ?', symbol: '?', colorClass: 'badge-mistake', classes: 'bg-orange-500/20 text-orange-400 border-orange-500/50' };
                 }
                 if (moverEvalBefore >= 700 && moverEvalAfter >= 500 && moverEvalAfter < 90000) {
-                    if (delta >= -15) return { text: 'Best Move', symbol: '★', colorClass: 'badge-best', classes: 'bg-purple-500/20 text-purple-400 border-purple-500/50' };
+                    if (delta >= -15) return { text: 'Best Move', symbol: '★', colorClass: 'badge-best', classes: 'bg-lime-500/20 text-lime-400 border-lime-500/50' };
                     if (delta >= -90) return { text: 'Excellent', symbol: '✓', colorClass: 'badge-excellent', classes: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50' };
                     return { text: 'Good', symbol: '✓', colorClass: 'badge-good', classes: 'bg-green-500/20 text-green-400 border-green-500/50' };
                 }
                 if (moverEvalBefore <= -700 && moverEvalAfter > -90000 && delta > -400) {
-                    if (delta >= -20) return { text: 'Best Move', symbol: '★', colorClass: 'badge-best', classes: 'bg-purple-500/20 text-purple-400 border-purple-500/50' };
+                    if (delta >= -20) return { text: 'Best Move', symbol: '★', colorClass: 'badge-best', classes: 'bg-lime-500/20 text-lime-400 border-lime-500/50' };
                     if (delta >= -100) return { text: 'Excellent', symbol: '✓', colorClass: 'badge-excellent', classes: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50' };
                     return { text: 'Good', symbol: '✓', colorClass: 'badge-good', classes: 'bg-green-500/20 text-green-400 border-green-500/50' };
                 }
 
                 // 4. Calibrated centipawn-loss thresholds (reliable with exact-parity evaluation)
-                if (delta >= -15) return { text: 'Best Move', symbol: '★', colorClass: 'badge-best', classes: 'bg-purple-500/20 text-purple-400 border-purple-500/50' };
+                if (delta >= -15) return { text: 'Best Move', symbol: '★', colorClass: 'badge-best', classes: 'bg-lime-500/20 text-lime-400 border-lime-500/50' };
                 if (delta >= -45) return { text: 'Excellent', symbol: '✓', colorClass: 'badge-excellent', classes: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50' };
                 if (delta >= -100) return { text: 'Good', symbol: '✓', colorClass: 'badge-good', classes: 'bg-green-500/20 text-green-400 border-green-500/50' };
                 if (delta >= -190) return { text: 'Inaccuracy ?!', symbol: '?!', colorClass: 'badge-inaccuracy', classes: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/50' };
@@ -1247,7 +1428,7 @@
             }
 
             function gradeFrom(a) {
-                return getMoveGrade(a.delta, a.isBrilliant, a.isGreat, a.isCheckmate, a.isBook, a.moverEvalBefore, a.moverEvalAfter);
+                return getMoveGrade(a.delta, a.isBrilliant, a.isGreat, a.isTricky, a.isCheckmate, a.isBook, a.moverEvalBefore, a.moverEvalAfter);
             }
 
             // Realistic thinking time: faster for book moves, forced moves and recaptures, slower in complex positions, stronger bots think longer
@@ -1400,7 +1581,7 @@
 
             function onDragStart(source, piece) {
                 // Do not pick up pieces if the game is over or while the bot is thinking
-                if (game.game_over() || botThinking) return false;
+                if (game.game_over() || botThinking || pendingPromo) return false;
 
                 // In bot mode, restrict dragging to the player chosen color
                 if (gameMode === 'bot') {
@@ -1416,15 +1597,108 @@
                 return true;
             }
 
+            // --- Pawn promotion picker (Chess.com style) ---
+            var pendingPromo = null; // { from, to, color, before } while the picker is open
+
+            function pieceSrc(code) {
+                var t = config.pieceTheme;
+                return typeof t === 'function' ? t(code) : String(t).replace('{piece}', code);
+            }
+
+            function positionPromoPicker() {
+                if (!pendingPromo) return;
+                var $board = $('#myBoard'), $col = $board.find('.promo-col');
+                var $sq = $board.find('.square-' + pendingPromo.to);
+                if (!$sq.length || !$col.length) return;
+                var bRect = $board[0].getBoundingClientRect(), sRect = $sq[0].getBoundingClientRect();
+                var size = sRect.width;
+                var left = sRect.left - bRect.left - $board[0].clientLeft;
+                var top = sRect.top - bRect.top - $board[0].clientTop;
+                // Promotion square on the top edge: list runs down. On the bottom edge (flipped board): list runs up.
+                var fromBottom = top > size * 3;
+                var total = size * 4 + Math.round(size * 0.5);
+                $col.toggleClass('from-bottom', fromBottom).css({
+                    left: left + 'px',
+                    top: (fromBottom ? top + size - total : top) + 'px',
+                    width: size + 'px'
+                });
+                $col.find('.promo-btn').css({ width: size + 'px', height: size + 'px' });
+                $col.find('.promo-cancel').css({ width: size + 'px', height: Math.round(size * 0.5) + 'px' });
+            }
+
+            function closePromoPicker(restoreBoard) {
+                $('#myBoard .promo-overlay').remove();
+                $(document).off('keydown.promo');
+                var had = !!pendingPromo;
+                pendingPromo = null;
+                if (had && restoreBoard && board) board.position(game.fen());
+            }
+
+            function openPromoPicker(source, target, color, before) {
+                pendingPromo = { from: source, to: target, color: color, before: before };
+                var $ov = $('<div class="promo-overlay" role="dialog" aria-label="Choose promotion piece"></div>');
+                var $col = $('<div class="promo-col"></div>');
+                var names = { q: 'Queen', n: 'Knight', r: 'Rook', b: 'Bishop' };
+                ['q', 'n', 'r', 'b'].forEach(function (k) {
+                    var $b = $('<button type="button" class="promo-btn"></button>')
+                        .attr('aria-label', 'Promote to ' + names[k]).attr('data-piece', k)
+                        .append($('<img alt="">').attr('src', pieceSrc(color + k.toUpperCase())));
+                    $col.append($b);
+                });
+                $col.append('<button type="button" class="promo-cancel" aria-label="Cancel promotion">&#10005;</button>');
+                $ov.append($col);
+                $('#myBoard').append($ov);
+                positionPromoPicker();
+
+                $col.on('click', '.promo-btn', function (e) {
+                    e.stopPropagation();
+                    choosePromotion($(this).attr('data-piece'));
+                });
+                // The X button or a tap anywhere off the list cancels and puts the pawn back
+                $ov.on('click', function (e) {
+                    if ($(e.target).closest('.promo-btn').length) return;
+                    closePromoPicker(true);
+                });
+                // Keyboard: Q / N / R / B to pick, Esc to cancel
+                $(document).on('keydown.promo', function (e) {
+                    var k = String(e.key || '').toLowerCase();
+                    if (k === 'escape') { e.preventDefault(); closePromoPicker(true); }
+                    else if (k === 'q' || k === 'n' || k === 'r' || k === 'b') { e.preventDefault(); choosePromotion(k); }
+                });
+                var first = $col.find('.promo-btn')[0];
+                if (first && first.focus) { try { first.focus({ preventScroll: true }); } catch (err) { first.focus(); } }
+            }
+
+            function choosePromotion(piece) {
+                var pp = pendingPromo;
+                if (!pp) return;
+                closePromoPicker(false);
+                var move = game.move({ from: pp.from, to: pp.to, promotion: piece });
+                if (move === null) { if (board) board.position(game.fen()); return; }
+                if (board) board.position(game.fen(), false);
+                afterHumanMove(pp.before, move);
+            }
+
             function onDrop(source, target) {
-                if (botThinking || game.game_over()) return 'snapback';
+                if (botThinking || game.game_over() || pendingPromo) return 'snapback';
 
                 var before = game.snapshot();
-                var move = game.move({ from: source, to: target, promotion: 'q' }); // pawns auto-promote to queen
+                var move = game.move({ from: source, to: target, promotion: 'q' });
                 if (move === null) {
                     if (source !== target && target !== 'offboard') ChessSounds.fx('illegal');
                     return 'snapback';
                 }
+                // A legal pawn promotion: take it back and let the player pick the piece
+                if (move.uci.length > 4) {
+                    game.undo();
+                    openPromoPicker(source, target, move.color, before);
+                    return undefined; // leave the pawn sitting on the promotion square while the picker is open
+                }
+                afterHumanMove(before, move);
+                return undefined;
+            }
+
+            function afterHumanMove(before, move) {
                 playMoveSound(move);
 
                 lastMoveTarget = null;
@@ -1449,15 +1723,22 @@
                     refreshEval();
                 }
                 scheduleBotMove();
-                return undefined;
             }
 
             // Update the board position after piece snap (handles castling, en passant, promotion)
             function onSnapEnd() {
+                if (pendingPromo) return; // keep the pawn on the last rank while the promotion picker is open
                 if (board) {
                     board.position(game.fen());
                     renderBoardBadge();
                 }
+            }
+
+            function updateOpeningName() {
+                var nm = '';
+                try { nm = api.openingName(game.snapshot()); } catch (e) { nm = ''; }
+                $('#openingNameText').text(nm);
+                $('#openingName').toggleClass('hidden', !nm);
             }
 
             function updateStatus() {
@@ -1495,6 +1776,7 @@
 
                 $fen.text(game.fen());
                 $pgn.text(game.pgn() || 'No moves yet.');
+                updateOpeningName();
                 updateEvalBar();
 
                 // Auto-scroll PGN to bottom
@@ -1534,6 +1816,7 @@
             // --- UI Controls ---
 
             $('#resetBtn').on('click', function() {
+                closePromoPicker(false);
                 clearBotTimeout();
                 game.reset();
                 lastMoveTarget = null;
@@ -1551,6 +1834,7 @@
             });
 
             $('#undoBtn').on('click', function() {
+                if (pendingPromo) { closePromoPicker(true); return; } // Undo while choosing just cancels the promotion
                 clearBotTimeout();
                 var historyLen = game.history().length;
                 if (historyLen === 0) return;
@@ -1579,6 +1863,7 @@
 
             $('#modeSelect').on('change', function() {
                 clearBotTimeout();
+                closePromoPicker(true);
                 gameMode = $(this).val();
                 updateSettingsUI();
                 if (gameMode === 'bot') {
@@ -1595,6 +1880,7 @@
 
             $('#colorSelect').on('change', function() {
                 clearBotTimeout();
+                closePromoPicker(true);
                 playerColor = $(this).val();
                 board.orientation(playerColor === 'w' ? 'white' : 'black');
                 updateEvalBar();
@@ -1627,6 +1913,7 @@
                     board.flip();
                     updateEvalBar();
                     renderBoardBadge();
+                    positionPromoPicker();
                 }
             });
 
@@ -1634,6 +1921,7 @@
                 if (board) {
                     board.resize();
                     renderBoardBadge();
+                    positionPromoPicker();
                 }
             });
         }
